@@ -2163,6 +2163,7 @@ input[type='checkbox'] {
 }
 .matrix-detail-pager {
   flex-shrink: 0;
+  padding: var(--space-3) var(--panel-padding);
   border-top: 1px solid var(--line);
 }
 
