@@ -6,7 +6,64 @@ export type MapTileProvider = 'amap' | 'osm';
 
 export const MIN_MAP_ZOOM = 2;
 export const AMAP_MIN_ZOOM = 3;
+export const AMAP_OVERSEAS_MAX_ZOOM = 9;
 export const MAX_MAP_ZOOM = 18;
+
+// Coarse polygon covering mainland China + Hong Kong + Macau + Taiwan where AMap
+// provides detailed z>=10 street tiles (excludes Japan, Korea, SE Asia, etc.).
+const AMAP_DETAIL_POLYGON: readonly [number, number][] = [
+  [53.6, 121.0],
+  [53.4, 125.0],
+  [48.5, 135.2],
+  [42.5, 130.6],
+  [39.8, 124.4],
+  [37.4, 122.9],
+  [31.0, 122.5],
+  [25.6, 122.3],
+  [21.7, 121.6],
+  [21.5, 114.6],
+  [18.0, 110.6],
+  [18.0, 108.4],
+  [21.5, 107.8],
+  [21.1, 100.0],
+  [28.0, 97.5],
+  [27.0, 88.5],
+  [32.5, 78.5],
+  [39.5, 73.5],
+  [49.2, 87.0],
+  [43.5, 96.5],
+  [41.5, 106.0],
+  [45.2, 111.5],
+  [49.5, 119.5],
+];
+
+export function inAmapDetailRegion(point: MapPoint): boolean {
+  let inside = false;
+  const n = AMAP_DETAIL_POLYGON.length;
+  for (let i = 0; i < n; i++) {
+    const [y1, x1] = AMAP_DETAIL_POLYGON[i];
+    const [y2, x2] = AMAP_DETAIL_POLYGON[(i + 1) % n];
+    if (
+      y1 > point.latitude !== y2 > point.latitude &&
+      point.longitude < ((x2 - x1) * (point.latitude - y1)) / (y2 - y1) + x1
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+export function effectiveTileProvider(
+  selected: MapTileProvider,
+  centerWgs: MapPoint,
+  zoom: number,
+): MapTileProvider {
+  if (selected === 'osm') return 'osm';
+  if (Math.floor(zoom) > AMAP_OVERSEAS_MAX_ZOOM && !inAmapDetailRegion(centerWgs)) {
+    return 'osm';
+  }
+  return 'amap';
+}
 
 export function minZoomFor(provider: MapTileProvider): number {
   return provider === 'amap' ? AMAP_MIN_ZOOM : MIN_MAP_ZOOM;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react';
 import {
   clusterMapPoints,
+  effectiveTileProvider,
   fitMapPoints,
   fromDisplayPoint,
   isMapPoint,
@@ -103,15 +104,25 @@ export function VenueMap({
     setView(next);
   }, []);
 
+  const activeProviderFor = useCallback((wgsView: MapView, selected: MapTileProvider) => {
+    return effectiveTileProvider(selected, wgsView, wgsView.zoom);
+  }, []);
+
+  const toDisplayView = useCallback(
+    (wgsView: MapView, selected: MapTileProvider): MapView => {
+      const provider = activeProviderFor(wgsView, selected);
+      return { ...toDisplayPoint(wgsView, provider), zoom: wgsView.zoom };
+    },
+    [activeProviderFor],
+  );
+
   function switchTileProvider(next: MapTileProvider) {
     if (next === tileProviderRef.current) return;
-    const current = viewRef.current;
-    const wgs = fromDisplayPoint(current, tileProviderRef.current);
-    const converted = toDisplayPoint(wgs, next);
     tileProviderRef.current = next;
     setTileProvider(next);
     setFailedTiles(new Set());
-    changeView({ ...converted, zoom: Math.max(minZoomFor(next), current.zoom) });
+    const current = viewRef.current;
+    changeView({ ...current, zoom: Math.max(minZoomFor(next), current.zoom) });
     try {
       window.localStorage.setItem(MAP_PROVIDER_STORAGE_KEY, next);
     } catch {
@@ -140,15 +151,13 @@ export function VenueMap({
       return;
     fitted.current = fitKey;
     setOverlapping([]);
-    const provider = tileProviderRef.current;
+    const selected = tileProviderRef.current;
     changeView(
       fitMapPoints(
-        point
-          ? [toDisplayPoint(point, provider)]
-          : located.map((venue) => toDisplayPoint(venue.location, provider)),
+        point ? [point] : located.map((venue) => venue.location),
         size,
         80,
-        minZoomFor(provider),
+        minZoomFor(selected),
       ),
     );
   }, [fitKey, located, onPick, point, size, changeView]);
@@ -161,11 +170,10 @@ export function VenueMap({
     if (focusLatitude === undefined || focusLongitude === undefined) return;
     const next = { latitude: focusLatitude, longitude: focusLongitude };
     if (!isMapPoint(next)) return;
-    const provider = tileProviderRef.current;
-    const display = toDisplayPoint(next, provider);
+    const selected = tileProviderRef.current;
     changeView({
-      ...display,
-      zoom: Math.min(MAX_MAP_ZOOM, Math.max(minZoomFor(provider), focusZoom ?? 16)),
+      ...next,
+      zoom: Math.min(MAX_MAP_ZOOM, Math.max(minZoomFor(selected), focusZoom ?? 16)),
     });
     fitted.current = fitKeyRef.current;
   }, [focusLatitude, focusLongitude, focusZoom, focusRequest, changeView]);
@@ -177,29 +185,38 @@ export function VenueMap({
       event.preventDefault();
       const bounds = element!.getBoundingClientRect();
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bounds.height : 1;
-      changeView(
-        zoomView(
-          viewRef.current,
-          viewRef.current.zoom - event.deltaY * unit * 0.003,
-          { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
-          sizeRef.current,
-          minZoomFor(tileProviderRef.current),
-        ),
+      const selected = tileProviderRef.current;
+      const provider = activeProviderFor(viewRef.current, selected);
+      const nextDisplay = zoomView(
+        toDisplayView(viewRef.current, selected),
+        viewRef.current.zoom - event.deltaY * unit * 0.003,
+        { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
+        sizeRef.current,
+        minZoomFor(selected),
       );
+      changeView({ ...fromDisplayPoint(nextDisplay, provider), zoom: nextDisplay.zoom });
     }
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
-  }, [changeView]);
+  }, [activeProviderFor, changeView, toDisplayView]);
 
-  const tiles = useMemo(() => (size.width ? visibleMapTiles(view, size) : []), [view, size]);
-  const tileFailed = tiles.some((tile) => failedTiles.has(tile.key));
+  const activeProvider = activeProviderFor(view, tileProvider);
+  const displayView = useMemo(
+    () => ({ ...toDisplayPoint(view, activeProvider), zoom: view.zoom }),
+    [activeProvider, view],
+  );
+  const tiles = useMemo(
+    () => (size.width ? visibleMapTiles(displayView, size) : []),
+    [displayView, size],
+  );
+  const tileFailed = tiles.some((tile) => failedTiles.has(`${activeProvider}:${tile.key}`));
   const clusters = useMemo(
     () =>
       clusterMapPoints(
         located
           .map((venue) => ({
             item: venue,
-            ...pointToScreen(toDisplayPoint(venue.location, tileProvider), view, size),
+            ...pointToScreen(toDisplayPoint(venue.location, activeProvider), displayView, size),
           }))
           .filter(
             (point) =>
@@ -209,7 +226,7 @@ export function VenueMap({
               point.y <= size.height + 80,
           ),
       ),
-    [located, tileProvider, view, size],
+    [located, activeProvider, displayView, size],
   );
 
   function localPoint(event: PointerEvent<SVGSVGElement>): MapPixel {
@@ -245,31 +262,44 @@ export function VenueMap({
       gesture.current.moved = true;
     const previousCenter = centerOf(before);
     const nextCenter = centerOf(after);
-    let next = viewRef.current;
+    const selected = tileProviderRef.current;
+    const provider = activeProviderFor(viewRef.current, selected);
+    let nextDisplay = toDisplayView(viewRef.current, selected);
     if (before.length === 2 && after.length === 2 && distance(before) > 1 && distance(after) > 1) {
-      next = zoomView(
-        next,
-        next.zoom + Math.log2(distance(after) / distance(before)),
+      nextDisplay = zoomView(
+        nextDisplay,
+        nextDisplay.zoom + Math.log2(distance(after) / distance(before)),
         previousCenter,
         sizeRef.current,
-        minZoomFor(tileProviderRef.current),
+        minZoomFor(selected),
       );
     }
-    changeView(panView(next, nextCenter.x - previousCenter.x, nextCenter.y - previousCenter.y));
+    const panned = panView(
+      nextDisplay,
+      nextCenter.x - previousCenter.x,
+      nextCenter.y - previousCenter.y,
+    );
+    changeView({ ...fromDisplayPoint(panned, provider), zoom: panned.zoom });
   }
 
   function pointerUp(event: PointerEvent<SVGSVGElement>) {
     const wasTracked = pointers.current.delete(event.pointerId);
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
-    if (wasTracked && !gesture.current.moved && onPick)
+    if (wasTracked && !gesture.current.moved && onPick) {
+      const selected = tileProviderRef.current;
+      const provider = activeProviderFor(viewRef.current, selected);
       onPick(
         fromDisplayPoint(
-          screenToPoint(localPoint(event), viewRef.current, sizeRef.current),
-          tileProviderRef.current,
+          screenToPoint(
+            localPoint(event),
+            toDisplayView(viewRef.current, selected),
+            sizeRef.current,
+          ),
+          provider,
         ),
       );
-    else if (wasTracked && !gesture.current.moved && pressedCluster.current)
+    } else if (wasTracked && !gesture.current.moved && pressedCluster.current)
       activateCluster(pressedCluster.current);
     pressedCluster.current = null;
   }
@@ -286,7 +316,7 @@ export function VenueMap({
       return;
     }
     const fit = fitMapPoints(
-      cluster.items.map((venue) => toDisplayPoint(venue.location, tileProviderRef.current)),
+      cluster.items.map((venue) => venue.location),
       sizeRef.current,
       80,
       minZoomFor(tileProviderRef.current),
@@ -307,46 +337,44 @@ export function VenueMap({
       ArrowUp: [0, shift],
       ArrowDown: [0, -shift],
     };
+    const selected = tileProviderRef.current;
+    const provider = activeProviderFor(viewRef.current, selected);
     if (directions[event.key]) {
       event.preventDefault();
-      changeView(panView(viewRef.current, ...directions[event.key]));
+      const panned = panView(toDisplayView(viewRef.current, selected), ...directions[event.key]);
+      changeView({ ...fromDisplayPoint(panned, provider), zoom: panned.zoom });
     } else if (['+', '=', '-'].includes(event.key)) {
       event.preventDefault();
-      changeView(
-        zoomView(
-          viewRef.current,
-          viewRef.current.zoom + (event.key === '-' ? -1 : 1),
-          { x: size.width / 2, y: size.height / 2 },
-          size,
-          minZoomFor(tileProviderRef.current),
-        ),
+      const zoomed = zoomView(
+        toDisplayView(viewRef.current, selected),
+        viewRef.current.zoom + (event.key === '-' ? -1 : 1),
+        { x: size.width / 2, y: size.height / 2 },
+        size,
+        minZoomFor(selected),
       );
+      changeView({ ...fromDisplayPoint(zoomed, provider), zoom: zoomed.zoom });
     } else if (event.key === 'Enter' && onPick) {
       event.preventDefault();
-      onPick(
-        fromDisplayPoint(
-          { latitude: view.latitude, longitude: view.longitude },
-          tileProviderRef.current,
-        ),
-      );
+      onPick({ latitude: view.latitude, longitude: view.longitude });
     }
   }
 
   function changeZoom(delta: number) {
-    changeView(
-      zoomView(
-        viewRef.current,
-        viewRef.current.zoom + delta,
-        { x: size.width / 2, y: size.height / 2 },
-        size,
-        minZoomFor(tileProviderRef.current),
-      ),
+    const selected = tileProviderRef.current;
+    const provider = activeProviderFor(viewRef.current, selected);
+    const zoomed = zoomView(
+      toDisplayView(viewRef.current, selected),
+      viewRef.current.zoom + delta,
+      { x: size.width / 2, y: size.height / 2 },
+      size,
+      minZoomFor(selected),
     );
+    changeView({ ...fromDisplayPoint(zoomed, provider), zoom: zoomed.zoom });
   }
 
   const picked =
     point && isMapPoint(point)
-      ? pointToScreen(toDisplayPoint(point, tileProvider), view, size)
+      ? pointToScreen(toDisplayPoint(point, activeProvider), displayView, size)
       : null;
   return (
     <div className="venue-map" data-picking={!!onPick}>
@@ -377,25 +405,28 @@ export function VenueMap({
             </clipPath>
           </defs>
           <g className="venue-map-tiles" aria-hidden="true">
-            {tiles.map((tile) => (
-              <image
-                key={`${tileProvider}:${tile.key}:${retry}`}
-                x={tile.left}
-                y={tile.top}
-                width={tile.size + 0.5}
-                height={tile.size + 0.5}
-                href={tileUrl(tile, tileProvider)}
-                onError={() => setFailedTiles((previous) => new Set(previous).add(tile.key))}
-                onLoad={() =>
-                  setFailedTiles((previous) => {
-                    if (!previous.has(tile.key)) return previous;
-                    const next = new Set(previous);
-                    next.delete(tile.key);
-                    return next;
-                  })
-                }
-              />
-            ))}
+            {tiles.map((tile) => {
+              const tileId = `${activeProvider}:${tile.key}`;
+              return (
+                <image
+                  key={`${tileId}:${retry}`}
+                  x={tile.left}
+                  y={tile.top}
+                  width={tile.size + 0.5}
+                  height={tile.size + 0.5}
+                  href={tileUrl(tile, activeProvider)}
+                  onError={() => setFailedTiles((previous) => new Set(previous).add(tileId))}
+                  onLoad={() =>
+                    setFailedTiles((previous) => {
+                      if (!previous.has(tileId)) return previous;
+                      const next = new Set(previous);
+                      next.delete(tileId);
+                      return next;
+                    })
+                  }
+                />
+              );
+            })}
           </g>
           {!onPick &&
             clusters.map((cluster) => {
@@ -563,15 +594,13 @@ export function VenueMap({
           className="venue-map-fit"
           onClick={() => {
             setOverlapping([]);
-            const provider = tileProviderRef.current;
+            const selected = tileProviderRef.current;
             changeView(
               fitMapPoints(
-                point
-                  ? [toDisplayPoint(point, provider)]
-                  : located.map((venue) => toDisplayPoint(venue.location, provider)),
+                point ? [point] : located.map((venue) => venue.location),
                 size,
                 80,
-                minZoomFor(provider),
+                minZoomFor(selected),
               ),
             );
           }}
@@ -598,14 +627,7 @@ export function VenueMap({
         <button
           type="button"
           className="btn venue-map-pick-center"
-          onClick={() =>
-            onPick(
-              fromDisplayPoint(
-                { latitude: view.latitude, longitude: view.longitude },
-                tileProviderRef.current,
-              ),
-            )
-          }
+          onClick={() => onPick({ latitude: view.latitude, longitude: view.longitude })}
         >
           选定地图中心
         </button>
@@ -654,7 +676,7 @@ export function VenueMap({
         </div>
       )}
       <div className="venue-map-attribution">
-        {tileProvider === 'amap' ? (
+        {activeProvider === 'amap' ? (
           <>
             ©{' '}
             <a href="https://www.amap.com/" target="_blank" rel="noreferrer">
@@ -667,7 +689,7 @@ export function VenueMap({
             <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
               OpenStreetMap
             </a>{' '}
-            contributors
+            contributors{tileProvider === 'amap' ? '（海外自动切换）' : ''}
           </>
         )}
       </div>
