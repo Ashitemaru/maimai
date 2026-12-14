@@ -20,9 +20,12 @@ SEARCH_CACHE_SECONDS = 7 * 24 * 60 * 60
 SEARCH_CACHE_LIMIT = 512
 SEARCH_RESULT_LIMIT = 6
 DEFAULT_GEOCODER_URL = "https://photon.komoot.io/api/"
+DEFAULT_AMAP_URL = "https://restapi.amap.com/v5/place/text"
 SEARCH_USER_AGENT = "mai-journal/1.0 (+https://github.com/Ashitemaru/maimai)"
 _search_lock = threading.Lock()
 _last_search = 0.0
+_WGS84_A = 6378245.0
+_WGS84_EE = 0.00669342162296594323
 MAP_CHART_FIELDS = (
     "chart_key",
     "title",
@@ -156,12 +159,77 @@ def venue_map(store):
     return {"items": items}
 
 
+def _out_of_china(latitude, longitude):
+    return not (0.8293 <= latitude <= 55.8271 and 72.004 <= longitude <= 137.8347)
+
+
+def _gcj02_delta(latitude, longitude):
+    x = longitude - 105.0
+    y = latitude - 35.0
+    dlat = (
+        -100.0
+        + 2.0 * x
+        + 3.0 * y
+        + 0.2 * y * y
+        + 0.1 * x * y
+        + 0.2 * math.sqrt(abs(x))
+        + (20.0 * math.sin(6.0 * x * math.pi) + 20.0 * math.sin(2.0 * x * math.pi)) * 2.0 / 3.0
+        + (20.0 * math.sin(y * math.pi) + 40.0 * math.sin(y / 3.0 * math.pi)) * 2.0 / 3.0
+        + (160.0 * math.sin(y / 12.0 * math.pi) + 320.0 * math.sin(y * math.pi / 30.0)) * 2.0 / 3.0
+    )
+    dlng = (
+        300.0
+        + x
+        + 2.0 * y
+        + 0.1 * x * x
+        + 0.1 * x * y
+        + 0.1 * math.sqrt(abs(x))
+        + (20.0 * math.sin(6.0 * x * math.pi) + 20.0 * math.sin(2.0 * x * math.pi)) * 2.0 / 3.0
+        + (20.0 * math.sin(x * math.pi) + 40.0 * math.sin(x / 3.0 * math.pi)) * 2.0 / 3.0
+        + (150.0 * math.sin(x / 12.0 * math.pi) + 300.0 * math.sin(x / 30.0 * math.pi)) * 2.0 / 3.0
+    )
+    radlat = latitude / 180.0 * math.pi
+    magic = math.sin(radlat)
+    magic = 1.0 - _WGS84_EE * magic * magic
+    sqrtmagic = math.sqrt(magic)
+    dlat = (dlat * 180.0) / ((_WGS84_A * (1.0 - _WGS84_EE)) / (magic * sqrtmagic) * math.pi)
+    dlng = (dlng * 180.0) / (_WGS84_A / sqrtmagic * math.cos(radlat) * math.pi)
+    return dlat, dlng
+
+
+def wgs84_to_gcj02(latitude, longitude):
+    if _out_of_china(latitude, longitude):
+        return latitude, longitude
+    dlat, dlng = _gcj02_delta(latitude, longitude)
+    return latitude + dlat, longitude + dlng
+
+
+def gcj02_to_wgs84(latitude, longitude):
+    """Iterative inverse of GCJ-02 offset (<1 mm accuracy inside China)."""
+    if _out_of_china(latitude, longitude):
+        return latitude, longitude
+    lat, lng = latitude, longitude
+    for _ in range(6):
+        est_lat, est_lng = wgs84_to_gcj02(lat, lng)
+        lat += latitude - est_lat
+        lng += longitude - est_lng
+    return lat, lng
+
+
 class PlaceSearchError(Exception):
     def __init__(self, status, code, message):
         self.status = status
         self.code = code
         self.message = message
         super().__init__(message)
+
+
+def _valid_http_url(url):
+    try:
+        parsed = urlsplit(url)
+        return bool(parsed.scheme in ("http", "https") and parsed.hostname and not parsed.fragment)
+    except ValueError:
+        return False
 
 
 def normalize_search_result(payload):
@@ -211,30 +279,130 @@ def normalize_search_result(payload):
     }
 
 
+def normalize_amap_result(payload):
+    if not isinstance(payload, dict) or str(payload.get("status")) != "1":
+        raise ValueError("invalid amap response")
+    pois = payload.get("pois")
+    if pois is None:
+        pois = []
+    if not isinstance(pois, list):
+        raise ValueError("invalid amap pois")
+    items = []
+    for row in pois[:SEARCH_RESULT_LIMIT]:
+        if not isinstance(row, dict):
+            continue
+        location = row.get("location")
+        if not isinstance(location, str) or "," not in location:
+            continue
+        try:
+            raw_lng, raw_lat = map(float, location.split(",", 1))
+        except ValueError:
+            continue
+        if not (
+            math.isfinite(raw_lat)
+            and math.isfinite(raw_lng)
+            and -90 <= raw_lat <= 90
+            and -180 <= raw_lng <= 180
+        ):
+            continue
+        latitude, longitude = gcj02_to_wgs84(raw_lat, raw_lng)
+        parts = []
+        for key in ("pname", "cityname", "adname", "address"):
+            val = row.get(key)
+            if isinstance(val, str) and val.strip():
+                parts.append(val.strip())
+        address = " ".join(dict.fromkeys(parts))[:1000]
+        name = row.get("name")
+        place_name = (name.strip() if isinstance(name, str) and name.strip() else address)[:300]
+        if not place_name:
+            continue
+        items.append(
+            {
+                "place_name": place_name,
+                "address": address,
+                "latitude": round(latitude, 7),
+                "longitude": round(longitude, 7),
+                "coordinate_system": "WGS84",
+            }
+        )
+    return {
+        "items": items,
+        "provider": "高德地图",
+        "attribution": "© 高德地图",
+        "attribution_url": "https://www.amap.com/",
+    }
+
+
+def _fetch_photon(endpoint, search_query):
+    response = httpx.get(
+        endpoint,
+        params={"q": search_query, "limit": SEARCH_RESULT_LIMIT},
+        headers={"User-Agent": SEARCH_USER_AGENT, "Accept-Language": "zh-CN,zh,en"},
+        timeout=httpx.Timeout(6.0, connect=3.0),
+        follow_redirects=False,
+    )
+    response.raise_for_status()
+    if len(response.content) > 512 * 1024:
+        raise ValueError("oversized geocoder response")
+    return normalize_search_result(response.json())
+
+
+def _fetch_amap(endpoint, api_key, query, city):
+    params = {
+        "key": api_key,
+        "keywords": query,
+        "page_size": SEARCH_RESULT_LIMIT,
+        "page_num": 1,
+    }
+    if city:
+        params["region"] = city
+    response = httpx.get(
+        endpoint,
+        params=params,
+        headers={"User-Agent": SEARCH_USER_AGENT},
+        timeout=httpx.Timeout(6.0, connect=3.0),
+        follow_redirects=False,
+    )
+    response.raise_for_status()
+    if len(response.content) > 512 * 1024:
+        raise ValueError("oversized amap response")
+    return normalize_amap_result(response.json())
+
+
 def search_places(store, query, city=""):
     """Only called by explicit user search; never an autocomplete or batch job.
 
-    MAIMAI_GEOCODER_URL selects a Photon-compatible search endpoint; setting it
-    to an empty string disables remote lookup while retaining manual map editing.
-    Uncached lookups are limited to one per second; cache hits do not contact the provider.
+    When MAIMAI_AMAP_KEY is set, searches AMap POI v5 first (converting GCJ-02 to
+    WGS84) and automatically falls back to Photon when AMap returns no matches
+    (e.g. overseas venues). Without MAIMAI_AMAP_KEY, uses MAIMAI_GEOCODER_URL
+    (Photon by default; empty disables remote lookup).
+    Uncached lookups are limited to one per second; cache hits do not contact providers.
     """
     global _last_search
-    endpoint = os.environ.get("MAIMAI_GEOCODER_URL", DEFAULT_GEOCODER_URL).strip()
-    if not endpoint:
+    amap_key = os.environ.get("MAIMAI_AMAP_KEY", "").strip()
+    amap_endpoint = os.environ.get("MAIMAI_AMAP_URL", DEFAULT_AMAP_URL).strip()
+    photon_endpoint = os.environ.get("MAIMAI_GEOCODER_URL", DEFAULT_GEOCODER_URL).strip()
+
+    use_amap = bool(amap_key)
+    use_photon = bool(photon_endpoint)
+    if not use_amap and not use_photon:
         raise PlaceSearchError(503, "search_disabled", "地点搜索暂不可用，请稍后重试。")
-    try:
-        parsed = urlsplit(endpoint)
-        valid_url = parsed.scheme in ("http", "https") and parsed.hostname and not parsed.fragment
-    except ValueError:
-        valid_url = False
-    if not valid_url:
+    if use_amap and not _valid_http_url(amap_endpoint):
         raise PlaceSearchError(503, "search_unavailable", "地点搜索暂不可用，请稍后重试。")
+    if not use_amap and not _valid_http_url(photon_endpoint):
+        raise PlaceSearchError(503, "search_unavailable", "地点搜索暂不可用，请稍后重试。")
+    photon_valid = use_photon and _valid_http_url(photon_endpoint)
+
     query = " ".join(query.split())
     city = " ".join(city.split())
     if not query:
         raise PlaceSearchError(422, "empty_query", "请输入地点名称。")
     search_query = f"{city} {query}" if city and city not in query else query
-    cache_key = hashlib.sha256(f"{endpoint}\n{search_query}".encode()).hexdigest()
+    # Never include the raw API key in the cache key.
+    provider_tag = f"amap:{amap_endpoint}" if use_amap else "no-amap"
+    cache_key = hashlib.sha256(
+        f"{provider_tag}\n{photon_endpoint}\n{city}\n{query}".encode()
+    ).hexdigest()
     stamp = time.time()
     with store.db() as conn:
         cached = conn.execute(
@@ -247,22 +415,32 @@ def search_places(store, query, city=""):
         if 0 <= stamp - _last_search < 1.0:
             raise PlaceSearchError(429, "search_busy", "搜索过于频繁，请稍后再试。")
         _last_search = stamp
-    try:
-        response = httpx.get(
-            endpoint,
-            params={"q": search_query, "limit": SEARCH_RESULT_LIMIT},
-            headers={"User-Agent": SEARCH_USER_AGENT, "Accept-Language": "zh-CN,zh,en"},
-            timeout=httpx.Timeout(6.0, connect=3.0),
-            follow_redirects=False,
-        )
-        response.raise_for_status()
-        if len(response.content) > 512 * 1024:
-            raise ValueError("oversized geocoder response")
-        result = normalize_search_result(response.json())
-    except (httpx.HTTPError, ValueError, TypeError):
-        raise PlaceSearchError(
-            502, "search_unavailable", "地点搜索暂不可用，请稍后重试。"
-        ) from None
+
+    result = None
+    if use_amap:
+        try:
+            result = _fetch_amap(amap_endpoint, amap_key, query, city)
+        except (httpx.HTTPError, ValueError, TypeError):
+            result = None
+        if (result is None or not result["items"]) and photon_valid:
+            try:
+                photon_result = _fetch_photon(photon_endpoint, search_query)
+            except (httpx.HTTPError, ValueError, TypeError):
+                photon_result = None
+            if photon_result is not None and (result is None or photon_result["items"]):
+                result = photon_result
+        if result is None:
+            raise PlaceSearchError(
+                502, "search_unavailable", "地点搜索暂不可用，请稍后重试。"
+            ) from None
+    else:
+        try:
+            result = _fetch_photon(photon_endpoint, search_query)
+        except (httpx.HTTPError, ValueError, TypeError):
+            raise PlaceSearchError(
+                502, "search_unavailable", "地点搜索暂不可用，请稍后重试。"
+            ) from None
+
     with store.db() as conn:
         conn.execute(
             "INSERT INTO venue_geocoder_cache(cache_key,result_json,created_at) VALUES(?,?,?) "

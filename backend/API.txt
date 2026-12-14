@@ -106,8 +106,10 @@ PUT /api/venues/location {name,latitude,longitude}
   Only the name, point and update timestamp are stored. No AP state is modified.
 GET /api/venues/search?q=&city= -> {items,provider,attribution,attribution_url}
   Explicit user search only; no autocomplete or automatic background requests.
-  Default provider is Photon https://photon.komoot.io/api/. MAIMAI_GEOCODER_URL
-  can select another Photon endpoint or disable lookup with an empty value.
+  When MAIMAI_AMAP_KEY is set, searches AMap POI v5 first (converting GCJ-02 to WGS84)
+  and automatically falls back to Photon when AMap returns no matches (e.g. overseas).
+  Without MAIMAI_AMAP_KEY, default provider is Photon https://photon.komoot.io/api/.
+  MAIMAI_GEOCODER_URL can select another Photon endpoint or disable Photon with an empty value.
   Results contain a transient place_name/address label and WGS84 coordinates.
   The labels are not stored on the venue. Results
   are cached for 7 days (at most 512 queries). Uncached requests are limited to

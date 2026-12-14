@@ -360,6 +360,9 @@ function routes(s) {
       items: [
         { place_name: '搜索结果广场', address: '测试路 8 号', latitude: 31.24, longitude: 121.49 },
       ],
+      provider: '高德地图',
+      attribution: '© 高德地图',
+      attribution_url: 'https://www.amap.com/',
     }),
     'PUT /api/venues/location': ({ body }) => {
       const saved = location(body.latitude, body.longitude);
@@ -690,7 +693,10 @@ async function startApp(browser) {
       await context.route('**/*', async (route) => {
         const url = new URL(route.request().url());
         if (url.origin === origin || url.protocol === 'data:') return route.fallback();
-        if (url.hostname === 'tile.openstreetmap.org')
+        if (
+          url.hostname === 'tile.openstreetmap.org' ||
+          /^webrd0[1-4]\.is\.autonavi\.com$/.test(url.hostname)
+        )
           return route.fulfill({ contentType: 'image/svg+xml', body: tile });
         api.errors.push(`External request blocked: ${url.href}`);
         return route.abort();

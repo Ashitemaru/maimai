@@ -5,6 +5,12 @@ import { venuePoint, type VenueLocation } from './venueTypes';
 import { useNotify } from './Toast';
 
 type SearchPlace = VenueMapPoint & { place_name: string; address: string };
+type SearchResponse = {
+  items: SearchPlace[];
+  provider?: string;
+  attribution?: string;
+  attribution_url?: string;
+};
 
 export function VenueLocationEditor({
   venue,
@@ -23,6 +29,10 @@ export function VenueLocationEditor({
   );
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchPlace[]>([]);
+  const [searchMeta, setSearchMeta] = useState<Pick<
+    SearchResponse,
+    'provider' | 'attribution' | 'attribution_url'
+  > | null>(null);
   const [searchBusy, setSearchBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const notify = useNotify();
@@ -52,14 +62,20 @@ export function VenueLocationEditor({
     searchRequest.current = controller;
     setSearchBusy(true);
     setResults([]);
+    setSearchMeta(null);
     try {
-      const result = await api<{ items: SearchPlace[] }>(
+      const result = await api<SearchResponse>(
         '/venues/search?' +
           new URLSearchParams({ q: query.trim(), city: /^【([^】]+)】/.exec(name)?.[1] || '' }),
         { signal: controller.signal },
       );
       if (controller.signal.aborted) return;
       setResults(result.items);
+      setSearchMeta({
+        provider: result.provider,
+        attribution: result.attribution,
+        attribution_url: result.attribution_url,
+      });
       if (!result.items.length) notify('没有找到地点，请加上城市或商场名称再试。');
     } catch (error) {
       if (!controller.signal.aborted) notify(messageOf(error));
@@ -140,12 +156,16 @@ export function VenueLocationEditor({
                 <span>{result.address}</span>
               </button>
             ))}
-            <a href="https://photon.komoot.io/" target="_blank" rel="noreferrer">
-              地点搜索 · Photon / OpenStreetMap
+            <a
+              href={searchMeta?.attribution_url || 'https://www.amap.com/'}
+              target="_blank"
+              rel="noreferrer"
+            >
+              地点搜索 · {searchMeta?.provider || '高德地图'}
             </a>
           </div>
         )}
-        {point && <VenueMap venues={[]} point={point} onPick={setPoint} focusPoint={focus} />}
+        <VenueMap venues={[]} point={point} onPick={setPoint} focusPoint={focus} />
         <form onSubmit={save} className="venue-editor-form">
           <label className="field">
             显示名称

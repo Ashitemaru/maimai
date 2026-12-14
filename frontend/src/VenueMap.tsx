@@ -3,16 +3,26 @@ import type { KeyboardEvent, PointerEvent } from 'react';
 import {
   clusterMapPoints,
   fitMapPoints,
+  fromDisplayPoint,
   isMapPoint,
   MAX_MAP_ZOOM,
   MIN_MAP_ZOOM,
   panView,
   pointToScreen,
   screenToPoint,
+  tileUrl,
+  toDisplayPoint,
   visibleMapTiles,
   zoomView,
 } from './venueMapGeometry';
-import type { MapCluster, MapPixel, MapPoint, MapSize, MapView } from './venueMapGeometry';
+import type {
+  MapCluster,
+  MapPixel,
+  MapPoint,
+  MapSize,
+  MapTileProvider,
+  MapView,
+} from './venueMapGeometry';
 
 export type VenueMapPoint = MapPoint;
 type VenueMapVenue = {
@@ -40,6 +50,16 @@ type Props = {
 };
 type LocatedVenue = VenueMapVenue & { location: MapPoint };
 
+const MAP_PROVIDER_STORAGE_KEY = 'mai-journal-map-provider';
+
+function readStoredProvider(): MapTileProvider {
+  try {
+    return window.localStorage.getItem(MAP_PROVIDER_STORAGE_KEY) === 'osm' ? 'osm' : 'amap';
+  } catch {
+    return 'amap';
+  }
+}
+
 const centerOf = (points: MapPixel[]) => ({
   x: points.reduce((sum, point) => sum + point.x, 0) / points.length,
   y: points.reduce((sum, point) => sum + point.y, 0) / points.length,
@@ -58,6 +78,8 @@ export function VenueMap({
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<SVGSVGElement>(null);
+  const [tileProvider, setTileProvider] = useState<MapTileProvider>(readStoredProvider);
+  const tileProviderRef = useRef<MapTileProvider>(tileProvider);
   const [size, setSize] = useState<MapSize>({ width: 0, height: 0 });
   const [view, setView] = useState<MapView>({ longitude: 116.4, latitude: 35, zoom: 4 });
   const viewRef = useRef(view);
@@ -81,6 +103,22 @@ export function VenueMap({
     setView(next);
   }, []);
 
+  function switchTileProvider(next: MapTileProvider) {
+    if (next === tileProviderRef.current) return;
+    const current = viewRef.current;
+    const wgs = fromDisplayPoint(current, tileProviderRef.current);
+    const converted = toDisplayPoint(wgs, next);
+    tileProviderRef.current = next;
+    setTileProvider(next);
+    setFailedTiles(new Set());
+    changeView({ ...converted, zoom: current.zoom });
+    try {
+      window.localStorage.setItem(MAP_PROVIDER_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors in restricted browsing contexts.
+    }
+  }
+
   useEffect(() => {
     const element = container.current;
     if (!element) return;
@@ -102,7 +140,15 @@ export function VenueMap({
       return;
     fitted.current = fitKey;
     setOverlapping([]);
-    changeView(fitMapPoints(point ? [point] : located.map((venue) => venue.location), size));
+    const provider = tileProviderRef.current;
+    changeView(
+      fitMapPoints(
+        point
+          ? [toDisplayPoint(point, provider)]
+          : located.map((venue) => toDisplayPoint(venue.location, provider)),
+        size,
+      ),
+    );
   }, [fitKey, located, onPick, point, size, changeView]);
 
   const focusLatitude = focusPoint?.latitude;
@@ -113,7 +159,11 @@ export function VenueMap({
     if (focusLatitude === undefined || focusLongitude === undefined) return;
     const next = { latitude: focusLatitude, longitude: focusLongitude };
     if (!isMapPoint(next)) return;
-    changeView({ ...next, zoom: Math.min(MAX_MAP_ZOOM, Math.max(MIN_MAP_ZOOM, focusZoom ?? 16)) });
+    const display = toDisplayPoint(next, tileProviderRef.current);
+    changeView({
+      ...display,
+      zoom: Math.min(MAX_MAP_ZOOM, Math.max(MIN_MAP_ZOOM, focusZoom ?? 16)),
+    });
     fitted.current = fitKeyRef.current;
   }, [focusLatitude, focusLongitude, focusZoom, focusRequest, changeView]);
 
@@ -143,7 +193,10 @@ export function VenueMap({
     () =>
       clusterMapPoints(
         located
-          .map((venue) => ({ item: venue, ...pointToScreen(venue.location, view, size) }))
+          .map((venue) => ({
+            item: venue,
+            ...pointToScreen(toDisplayPoint(venue.location, tileProvider), view, size),
+          }))
           .filter(
             (point) =>
               point.x >= -80 &&
@@ -152,7 +205,7 @@ export function VenueMap({
               point.y <= size.height + 80,
           ),
       ),
-    [located, view, size],
+    [located, tileProvider, view, size],
   );
 
   function localPoint(event: PointerEvent<SVGSVGElement>): MapPixel {
@@ -205,7 +258,12 @@ export function VenueMap({
     if (event.currentTarget.hasPointerCapture(event.pointerId))
       event.currentTarget.releasePointerCapture(event.pointerId);
     if (wasTracked && !gesture.current.moved && onPick)
-      onPick(screenToPoint(localPoint(event), viewRef.current, sizeRef.current));
+      onPick(
+        fromDisplayPoint(
+          screenToPoint(localPoint(event), viewRef.current, sizeRef.current),
+          tileProviderRef.current,
+        ),
+      );
     else if (wasTracked && !gesture.current.moved && pressedCluster.current)
       activateCluster(pressedCluster.current);
     pressedCluster.current = null;
@@ -223,7 +281,7 @@ export function VenueMap({
       return;
     }
     const fit = fitMapPoints(
-      cluster.items.map((venue) => venue.location),
+      cluster.items.map((venue) => toDisplayPoint(venue.location, tileProviderRef.current)),
       sizeRef.current,
     );
     changeView({
@@ -257,7 +315,12 @@ export function VenueMap({
       );
     } else if (event.key === 'Enter' && onPick) {
       event.preventDefault();
-      onPick({ latitude: view.latitude, longitude: view.longitude });
+      onPick(
+        fromDisplayPoint(
+          { latitude: view.latitude, longitude: view.longitude },
+          tileProviderRef.current,
+        ),
+      );
     }
   }
 
@@ -272,7 +335,10 @@ export function VenueMap({
     );
   }
 
-  const picked = point && isMapPoint(point) ? pointToScreen(point, view, size) : null;
+  const picked =
+    point && isMapPoint(point)
+      ? pointToScreen(toDisplayPoint(point, tileProvider), view, size)
+      : null;
   return (
     <div className="venue-map" data-picking={!!onPick}>
       <div className="venue-map-canvas" ref={container}>
@@ -304,12 +370,12 @@ export function VenueMap({
           <g className="venue-map-tiles" aria-hidden="true">
             {tiles.map((tile) => (
               <image
-                key={`${tile.key}:${retry}`}
+                key={`${tileProvider}:${tile.key}:${retry}`}
                 x={tile.left}
                 y={tile.top}
                 width={tile.size + 0.5}
                 height={tile.size + 0.5}
-                href={`https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png`}
+                href={tileUrl(tile, tileProvider)}
                 onError={() => setFailedTiles((previous) => new Set(previous).add(tile.key))}
                 onLoad={() =>
                   setFailedTiles((previous) => {
@@ -488,8 +554,14 @@ export function VenueMap({
           className="venue-map-fit"
           onClick={() => {
             setOverlapping([]);
+            const provider = tileProviderRef.current;
             changeView(
-              fitMapPoints(point ? [point] : located.map((venue) => venue.location), size),
+              fitMapPoints(
+                point
+                  ? [toDisplayPoint(point, provider)]
+                  : located.map((venue) => toDisplayPoint(venue.location, provider)),
+                size,
+              ),
             );
           }}
           aria-label={onPick ? '回到选中位置' : '显示全部机厅'}
@@ -515,11 +587,36 @@ export function VenueMap({
         <button
           type="button"
           className="btn venue-map-pick-center"
-          onClick={() => onPick({ latitude: view.latitude, longitude: view.longitude })}
+          onClick={() =>
+            onPick(
+              fromDisplayPoint(
+                { latitude: view.latitude, longitude: view.longitude },
+                tileProviderRef.current,
+              ),
+            )
+          }
         >
           选定地图中心
         </button>
       )}
+      <div className="venue-map-source" role="group" aria-label="切换地图底图">
+        <button
+          type="button"
+          data-active={tileProvider === 'amap'}
+          aria-pressed={tileProvider === 'amap'}
+          onClick={() => switchTileProvider('amap')}
+        >
+          高德
+        </button>
+        <button
+          type="button"
+          data-active={tileProvider === 'osm'}
+          aria-pressed={tileProvider === 'osm'}
+          onClick={() => switchTileProvider('osm')}
+        >
+          OSM
+        </button>
+      </div>
       {overlapping.length > 0 && (
         <div className="venue-map-overlap" aria-label="同一位置的机厅">
           <button
@@ -546,11 +643,22 @@ export function VenueMap({
         </div>
       )}
       <div className="venue-map-attribution">
-        ©{' '}
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
-          OpenStreetMap
-        </a>{' '}
-        contributors
+        {tileProvider === 'amap' ? (
+          <>
+            ©{' '}
+            <a href="https://www.amap.com/" target="_blank" rel="noreferrer">
+              高德地图
+            </a>
+          </>
+        ) : (
+          <>
+            ©{' '}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">
+              OpenStreetMap
+            </a>{' '}
+            contributors
+          </>
+        )}
       </div>
     </div>
   );

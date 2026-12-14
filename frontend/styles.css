@@ -2362,6 +2362,40 @@ input[type='checkbox'] {
   opacity: 1;
   color: var(--muted);
 }
+.venue-map-source {
+  position: absolute;
+  left: var(--space-3);
+  bottom: var(--space-3);
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  background: var(--surface);
+}
+.venue-map-source button {
+  min-width: 44px;
+  height: 32px;
+  padding: 0 var(--space-2);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+.venue-map-source button + button {
+  border-left: 1px solid var(--line);
+}
+.venue-map-source button[data-active='true'] {
+  background: var(--accent);
+  color: var(--surface);
+}
+.venue-map-source button:hover:not([data-active='true']) {
+  background: var(--surface-muted);
+}
+.venue-map-source button:focus-visible {
+  outline-offset: -3px;
+}
 .venue-map-attribution {
   position: absolute;
   right: 0;

@@ -188,3 +188,76 @@ class AppTests(FixtureAppCase):
                     )
                 finally:
                     hidden.replace(path)
+
+    def test_venue_search_amap_and_photon_fallback(self):
+        from backend import venue_locations
+
+        # Coordinate round-trip inside China (<1 mm) and identity outside China.
+        wgs_lat, wgs_lng = 31.2304, 121.4737
+        gcj_lat, gcj_lng = venue_locations.wgs84_to_gcj02(wgs_lat, wgs_lng)
+        self.assertNotAlmostEqual(gcj_lng, wgs_lng, places=3)
+        back_lat, back_lng = venue_locations.gcj02_to_wgs84(gcj_lat, gcj_lng)
+        self.assertAlmostEqual(back_lat, wgs_lat, places=6)
+        self.assertAlmostEqual(back_lng, wgs_lng, places=6)
+        self.assertEqual(venue_locations.gcj02_to_wgs84(35.6895, 139.6917), (35.6895, 139.6917))
+
+        class FakeResponse:
+            def __init__(self, payload):
+                self._payload = payload
+                self.content = b"{}"
+
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return self._payload
+
+        amap_hit = FakeResponse(
+            {
+                "status": "1",
+                "pois": [
+                    {
+                        "name": "前湾印象城",
+                        "pname": "上海市",
+                        "cityname": "上海市",
+                        "adname": "闵行区",
+                        "address": "联友路388号",
+                        "location": f"{gcj_lng:.6f},{gcj_lat:.6f}",
+                    }
+                ],
+            }
+        )
+        amap_empty = FakeResponse({"status": "1", "pois": []})
+        photon_hit = FakeResponse(
+            {
+                "features": [
+                    {
+                        "geometry": {"type": "Point", "coordinates": [139.7006, 35.6909]},
+                        "properties": {"name": "GiGO Shinjuku", "city": "Tokyo", "country": "JP"},
+                    }
+                ]
+            }
+        )
+
+        with patch.dict(os.environ, {"MAIMAI_AMAP_KEY": "test-amap-key"}):
+            venue_locations._last_search = 0.0
+            with patch("backend.venue_locations.httpx.get", return_value=amap_hit) as mocked:
+                res = self.client.get("/api/venues/search", params={"q": "前湾", "city": "上海"})
+                self.assertEqual(res.status_code, 200)
+                body = res.json()
+                self.assertEqual(body["provider"], "高德地图")
+                self.assertEqual(len(body["items"]), 1)
+                self.assertAlmostEqual(body["items"][0]["latitude"], wgs_lat, places=5)
+                self.assertAlmostEqual(body["items"][0]["longitude"], wgs_lng, places=5)
+                self.assertEqual(mocked.call_count, 1)
+
+            venue_locations._last_search = 0.0
+            with patch(
+                "backend.venue_locations.httpx.get", side_effect=[amap_empty, photon_hit]
+            ) as mocked:
+                res = self.client.get("/api/venues/search", params={"q": "GiGO Shinjuku"})
+                self.assertEqual(res.status_code, 200)
+                body = res.json()
+                self.assertEqual(body["provider"], "Photon")
+                self.assertEqual(body["items"][0]["place_name"], "GiGO Shinjuku")
+                self.assertEqual(mocked.call_count, 2)

@@ -240,6 +240,13 @@ const sections = {
     const selected = page.getByRole('region', { name: '机厅详情' });
     await selected.getByRole('button', { name: 'Alpha Rhythm Master' }).waitFor();
     await centered('【上海】星光机厅，1 AP');
+    // Switch map tiles between AMap (default) and OSM while keeping the view stable.
+    const mapRoot = page.locator('.venue-atlas-layout .venue-map');
+    await mapRoot.getByText('高德地图').waitFor();
+    await mapRoot.getByRole('button', { name: 'OSM', exact: true }).click();
+    await mapRoot.getByText('OpenStreetMap').waitFor();
+    await mapRoot.getByRole('button', { name: '高德', exact: true }).click();
+    await mapRoot.getByText('高德地图').waitFor();
     await page.locator('.venue-atlas-card', { hasText: '【北京】测试机厅' }).click();
     await centered('【北京】测试机厅，1 AP');
     assert.equal(new URL(page.url()).searchParams.get('venue'), '【北京】测试机厅');

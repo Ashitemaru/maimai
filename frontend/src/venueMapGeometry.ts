@@ -2,14 +2,95 @@ export type MapPoint = { latitude: number; longitude: number };
 export type MapView = MapPoint & { zoom: number };
 export type MapSize = { width: number; height: number };
 export type MapPixel = { x: number; y: number };
+export type MapTileProvider = 'amap' | 'osm';
 
 export const MIN_MAP_ZOOM = 2;
-export const MAX_MAP_ZOOM = 19;
+export const MAX_MAP_ZOOM = 18;
 const MAX_LATITUDE = 85.05112878;
 const TILE_SIZE = 256;
+const WGS84_A = 6378245.0;
+const WGS84_EE = 0.006693421622965943;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 const wrap = (value: number, span: number) => ((value % span) + span) % span;
+
+function outOfChina(latitude: number, longitude: number): boolean {
+  return !(
+    latitude >= 0.8293 &&
+    latitude <= 55.8271 &&
+    longitude >= 72.004 &&
+    longitude <= 137.8347
+  );
+}
+
+function gcj02Delta(latitude: number, longitude: number): { dlat: number; dlng: number } {
+  const x = longitude - 105.0;
+  const y = latitude - 35.0;
+  let dlat =
+    -100.0 +
+    2.0 * x +
+    3.0 * y +
+    0.2 * y * y +
+    0.1 * x * y +
+    0.2 * Math.sqrt(Math.abs(x)) +
+    ((20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0) / 3.0 +
+    ((20.0 * Math.sin(y * Math.PI) + 40.0 * Math.sin((y / 3.0) * Math.PI)) * 2.0) / 3.0 +
+    ((160.0 * Math.sin((y / 12.0) * Math.PI) + 320.0 * Math.sin((y * Math.PI) / 30.0)) * 2.0) / 3.0;
+  let dlng =
+    300.0 +
+    x +
+    2.0 * y +
+    0.1 * x * x +
+    0.1 * x * y +
+    0.1 * Math.sqrt(Math.abs(x)) +
+    ((20.0 * Math.sin(6.0 * x * Math.PI) + 20.0 * Math.sin(2.0 * x * Math.PI)) * 2.0) / 3.0 +
+    ((20.0 * Math.sin(x * Math.PI) + 40.0 * Math.sin((x / 3.0) * Math.PI)) * 2.0) / 3.0 +
+    ((150.0 * Math.sin((x / 12.0) * Math.PI) + 300.0 * Math.sin((x / 30.0) * Math.PI)) * 2.0) / 3.0;
+  const radlat = (latitude / 180.0) * Math.PI;
+  let magic = Math.sin(radlat);
+  magic = 1.0 - WGS84_EE * magic * magic;
+  const sqrtmagic = Math.sqrt(magic);
+  dlat = (dlat * 180.0) / (((WGS84_A * (1.0 - WGS84_EE)) / (magic * sqrtmagic)) * Math.PI);
+  dlng = (dlng * 180.0) / ((WGS84_A / sqrtmagic) * Math.cos(radlat) * Math.PI);
+  return { dlat, dlng };
+}
+
+export function wgs84ToGcj02(point: MapPoint): MapPoint {
+  if (outOfChina(point.latitude, point.longitude)) return point;
+  const { dlat, dlng } = gcj02Delta(point.latitude, point.longitude);
+  return { latitude: point.latitude + dlat, longitude: point.longitude + dlng };
+}
+
+export function gcj02ToWgs84(point: MapPoint): MapPoint {
+  if (outOfChina(point.latitude, point.longitude)) return point;
+  let latitude = point.latitude;
+  let longitude = point.longitude;
+  for (let i = 0; i < 6; i++) {
+    const est = wgs84ToGcj02({ latitude, longitude });
+    latitude += point.latitude - est.latitude;
+    longitude += point.longitude - est.longitude;
+  }
+  return { latitude, longitude };
+}
+
+export function toDisplayPoint(point: MapPoint, provider: MapTileProvider): MapPoint {
+  return provider === 'amap' ? wgs84ToGcj02(point) : point;
+}
+
+export function fromDisplayPoint(point: MapPoint, provider: MapTileProvider): MapPoint {
+  return provider === 'amap' ? gcj02ToWgs84(point) : point;
+}
+
+export function tileUrl(
+  tile: { z: number; x: number; y: number },
+  provider: MapTileProvider,
+): string {
+  if (provider === 'amap') {
+    const shard = ((tile.x + tile.y) & 3) + 1;
+    return `https://webrd0${shard}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x=${tile.x}&y=${tile.y}&z=${tile.z}`;
+  }
+  return `https://tile.openstreetmap.org/${tile.z}/${tile.x}/${tile.y}.png`;
+}
 
 export function isMapPoint(point: MapPoint | null | undefined): point is MapPoint {
   return (
