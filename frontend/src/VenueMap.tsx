@@ -6,7 +6,7 @@ import {
   fromDisplayPoint,
   isMapPoint,
   MAX_MAP_ZOOM,
-  MIN_MAP_ZOOM,
+  minZoomFor,
   panView,
   pointToScreen,
   screenToPoint,
@@ -111,7 +111,7 @@ export function VenueMap({
     tileProviderRef.current = next;
     setTileProvider(next);
     setFailedTiles(new Set());
-    changeView({ ...converted, zoom: current.zoom });
+    changeView({ ...converted, zoom: Math.max(minZoomFor(next), current.zoom) });
     try {
       window.localStorage.setItem(MAP_PROVIDER_STORAGE_KEY, next);
     } catch {
@@ -147,6 +147,8 @@ export function VenueMap({
           ? [toDisplayPoint(point, provider)]
           : located.map((venue) => toDisplayPoint(venue.location, provider)),
         size,
+        80,
+        minZoomFor(provider),
       ),
     );
   }, [fitKey, located, onPick, point, size, changeView]);
@@ -159,10 +161,11 @@ export function VenueMap({
     if (focusLatitude === undefined || focusLongitude === undefined) return;
     const next = { latitude: focusLatitude, longitude: focusLongitude };
     if (!isMapPoint(next)) return;
-    const display = toDisplayPoint(next, tileProviderRef.current);
+    const provider = tileProviderRef.current;
+    const display = toDisplayPoint(next, provider);
     changeView({
       ...display,
-      zoom: Math.min(MAX_MAP_ZOOM, Math.max(MIN_MAP_ZOOM, focusZoom ?? 16)),
+      zoom: Math.min(MAX_MAP_ZOOM, Math.max(minZoomFor(provider), focusZoom ?? 16)),
     });
     fitted.current = fitKeyRef.current;
   }, [focusLatitude, focusLongitude, focusZoom, focusRequest, changeView]);
@@ -180,6 +183,7 @@ export function VenueMap({
           viewRef.current.zoom - event.deltaY * unit * 0.003,
           { x: event.clientX - bounds.left, y: event.clientY - bounds.top },
           sizeRef.current,
+          minZoomFor(tileProviderRef.current),
         ),
       );
     }
@@ -248,6 +252,7 @@ export function VenueMap({
         next.zoom + Math.log2(distance(after) / distance(before)),
         previousCenter,
         sizeRef.current,
+        minZoomFor(tileProviderRef.current),
       );
     }
     changeView(panView(next, nextCenter.x - previousCenter.x, nextCenter.y - previousCenter.y));
@@ -283,6 +288,8 @@ export function VenueMap({
     const fit = fitMapPoints(
       cluster.items.map((venue) => toDisplayPoint(venue.location, tileProviderRef.current)),
       sizeRef.current,
+      80,
+      minZoomFor(tileProviderRef.current),
     );
     changeView({
       ...fit,
@@ -311,6 +318,7 @@ export function VenueMap({
           viewRef.current.zoom + (event.key === '-' ? -1 : 1),
           { x: size.width / 2, y: size.height / 2 },
           size,
+          minZoomFor(tileProviderRef.current),
         ),
       );
     } else if (event.key === 'Enter' && onPick) {
@@ -331,6 +339,7 @@ export function VenueMap({
         viewRef.current.zoom + delta,
         { x: size.width / 2, y: size.height / 2 },
         size,
+        minZoomFor(tileProviderRef.current),
       ),
     );
   }
@@ -544,7 +553,7 @@ export function VenueMap({
         <button
           type="button"
           aria-label="缩小地图"
-          disabled={view.zoom <= MIN_MAP_ZOOM}
+          disabled={view.zoom <= minZoomFor(tileProvider)}
           onClick={() => changeZoom(-1)}
         >
           −
@@ -561,6 +570,8 @@ export function VenueMap({
                   ? [toDisplayPoint(point, provider)]
                   : located.map((venue) => toDisplayPoint(venue.location, provider)),
                 size,
+                80,
+                minZoomFor(provider),
               ),
             );
           }}

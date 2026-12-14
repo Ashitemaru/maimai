@@ -5,7 +5,12 @@ export type MapPixel = { x: number; y: number };
 export type MapTileProvider = 'amap' | 'osm';
 
 export const MIN_MAP_ZOOM = 2;
+export const AMAP_MIN_ZOOM = 3;
 export const MAX_MAP_ZOOM = 18;
+
+export function minZoomFor(provider: MapTileProvider): number {
+  return provider === 'amap' ? AMAP_MIN_ZOOM : MIN_MAP_ZOOM;
+}
 const MAX_LATITUDE = 85.05112878;
 const TILE_SIZE = 256;
 const WGS84_A = 6378245.0;
@@ -143,8 +148,14 @@ export function panView(view: MapView, dx: number, dy: number): MapView {
   return { ...unprojectPoint({ x: center.x - dx, y: center.y - dy }, view.zoom), zoom: view.zoom };
 }
 
-export function zoomView(view: MapView, zoom: number, anchor: MapPixel, size: MapSize): MapView {
-  const nextZoom = clamp(zoom, MIN_MAP_ZOOM, MAX_MAP_ZOOM);
+export function zoomView(
+  view: MapView,
+  zoom: number,
+  anchor: MapPixel,
+  size: MapSize,
+  minZoom = MIN_MAP_ZOOM,
+): MapView {
+  const nextZoom = clamp(zoom, minZoom, MAX_MAP_ZOOM);
   const point = screenToPoint(anchor, view, size);
   const projected = projectPoint(point, nextZoom);
   return {
@@ -156,7 +167,12 @@ export function zoomView(view: MapView, zoom: number, anchor: MapPixel, size: Ma
   };
 }
 
-export function fitMapPoints(points: MapPoint[], size: MapSize, padding = 80): MapView {
+export function fitMapPoints(
+  points: MapPoint[],
+  size: MapSize,
+  padding = 80,
+  minZoom = MIN_MAP_ZOOM,
+): MapView {
   const valid = points.filter(isMapPoint);
   if (!valid.length) return { longitude: 116.4, latitude: 35, zoom: 4 };
   if (valid.length === 1) return { ...valid[0], zoom: 14 };
@@ -180,7 +196,7 @@ export function fitMapPoints(points: MapPoint[], size: MapSize, padding = 80): M
   );
   return {
     ...unprojectPoint({ x: start + spanX / 2, y: (minY + maxY) / 2 }, 0),
-    zoom: clamp(zoom, MIN_MAP_ZOOM, 16),
+    zoom: clamp(zoom, minZoom, 16),
   };
 }
 
