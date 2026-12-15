@@ -75,6 +75,11 @@ class TokenInput(BaseModel):
         return value
 
 
+class SongDeletedInput(BaseModel):
+    model_config = {"extra": "forbid"}
+    deleted: bool
+
+
 class APRecordInput(BaseModel):
     model_config = {"extra": "forbid"}
     venue: str = Field(default="", max_length=200)
@@ -448,6 +453,13 @@ def create_app(store=None, updater=None):
         except RecordConflictError:
             raise record_conflict(chart_key) from None
         return {"chart": public(item) if item else None}
+
+    @app.put("/api/songs/{song_id}/deleted")
+    def set_song_deleted(song_id: int, value: SongDeletedInput):
+        try:
+            return store.set_song_deleted(song_id, value.deleted)
+        except KeyError as exc:
+            raise HTTPException(404, "歌曲不存在") from exc
 
     @app.get("/api/venues")
     def venues():

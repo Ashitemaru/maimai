@@ -49,7 +49,7 @@ def chart_filters(
     group: Literal["all", "low", "high", "catalog"] = "all",
     difficulty: int | None = Query(default=None, ge=0, le=4),
     type: Literal["standard", "dx"] | None = None,
-    status: Literal["all", "complete", "incomplete", "ap", "legacy", "conflict"] = "all",
+    status: Literal["all", "complete", "incomplete", "ap", "legacy", "conflict", "deleted"] = "all",
     constant_min: float | None = None,
     constant_max: float | None = None,
     level: str | None = None,
@@ -133,6 +133,12 @@ def filtered(
     ext = waterfish_map.get(needle)
 
     def matches(c):
+        is_deleted = bool(c.get("is_deleted"))
+        if status == "deleted":
+            if not is_deleted:
+                return False
+        elif is_deleted:
+            return False
         if group not in ("all", "catalog") and c["group"] != group:
             return False
         if needle:
@@ -164,6 +170,7 @@ def filtered(
             "ap": c["is_ap"],
             "legacy": c["status"] == "legacy",
             "conflict": c["conflict"],
+            "deleted": is_deleted,
         }[status]
 
     return [c for c in items if matches(c)]

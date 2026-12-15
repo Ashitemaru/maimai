@@ -50,6 +50,7 @@ export interface Chart {
   venue_pending?: boolean;
   is_ap: boolean;
   is_complete: boolean;
+  is_deleted?: boolean;
   status: 'app' | 'ap' | 'legacy' | 'incomplete';
   conflict: boolean;
 }

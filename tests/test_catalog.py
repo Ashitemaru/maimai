@@ -120,6 +120,14 @@ class CatalogBuildTests(PipelineCase):
         charts, _ = self.update_sources([song(1, 13.4), song(3)], [fish(1, 13.4), fish(3, 12.5)])
         self.assertEqual(charts["1:3"]["constant"], 13.4)
 
+    def test_deleted_song_missing_in_divingfish_does_not_trigger_source_lag(self):
+        self.update_sources([song(1, 13.0), song(2, 12.5)], [fish(1, 13.0), fish(2, 12.5)])
+        # Diving-Fish removes deleted song 2 while LXNS retains it; real conflict on song 1 must surface.
+        charts, review = self.update_sources([song(1, 13.4), song(2, 12.5)], [fish(1, 13.0)])
+        self.assertEqual(self.read("catalog.json")["counts"]["source_lag"]["lxns_only"], 0)
+        self.assertEqual(charts["1:3"]["constant"], 13.0)
+        self.assertEqual(review[(1, 3)]["status"], "pending")
+
     def test_unknown_jp_version_waits_for_a_decision(self):
         self.responses["arcade_songs.json"] = arcade(title="Song 1", version="NEXT VERSION")
         self.prepare()

@@ -14,6 +14,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from .ap_records import APRecords, initialize_records, pending_record, read_record_state
+from .clock import now
 from .legacy_import import import_legacy
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -358,6 +359,8 @@ class Store(APRecords):
             CREATE TABLE IF NOT EXISTS events(
               id INTEGER PRIMARY KEY AUTOINCREMENT, chart_key TEXT, kind TEXT NOT NULL,
               created_at TEXT NOT NULL, data_json TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS deleted_songs(
+              song_id INTEGER PRIMARY KEY, created_at TEXT NOT NULL);
             """)
             for table in DEAD_TABLES:
                 conn.execute(f"DROP TABLE IF EXISTS {table}")
@@ -391,6 +394,20 @@ class Store(APRecords):
             )
         return value
 
+    def set_song_deleted(self, song_id: int, deleted: bool):
+        if not any(c.get("id") == song_id for c in self.catalog.values()):
+            raise KeyError(song_id)
+        with self.db() as conn:
+            if deleted:
+                conn.execute(
+                    "INSERT INTO deleted_songs(song_id, created_at) VALUES (?, ?) "
+                    "ON CONFLICT(song_id) DO UPDATE SET created_at=excluded.created_at",
+                    (song_id, now()),
+                )
+            else:
+                conn.execute("DELETE FROM deleted_songs WHERE song_id=?", (song_id,))
+        return {"song_id": song_id, "deleted": bool(deleted)}
+
     def all_charts(self, connection=None):
         """Shared read-only rows; pass a connection to see its uncommitted writes."""
         if connection is not None:
@@ -411,6 +428,9 @@ class Store(APRecords):
             }
             record_state = read_record_state(conn)
             synced = conn.execute("SELECT 1 FROM metadata WHERE key='last_sync'").fetchone()
+            deleted_songs = {
+                row["song_id"] for row in conn.execute("SELECT song_id FROM deleted_songs")
+            }
         items = ChartList(
             cn_versions=catalog.cn_versions, cn_matrix_versions=catalog.cn_matrix_versions
         )
@@ -434,6 +454,7 @@ class Store(APRecords):
                 {
                     "group": old["group_name"] if old else "catalog",
                     "in_original_table": bool(old),
+                    "is_deleted": item["id"] in deleted_songs,
                     "requires_venue": needs_venue,
                     "legacy_complete": bool(old and old["complete"]),
                     "legacy_venue": old["venue"] if old else "",

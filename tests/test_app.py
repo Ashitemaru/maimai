@@ -261,3 +261,21 @@ class AppTests(FixtureAppCase):
                 self.assertEqual(body["provider"], "Photon")
                 self.assertEqual(body["items"][0]["place_name"], "GiGO Shinjuku")
                 self.assertEqual(mocked.call_count, 2)
+
+    def test_manual_deleted_song_excluded_from_default_views_and_restorable(self):
+        before = self.client.get("/api/summary").json()["total"]
+        self.assertGreater(before, 0)
+        res = self.client.put("/api/songs/30/deleted", json={"deleted": True})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"song_id": 30, "deleted": True})
+        after = self.client.get("/api/summary").json()["total"]
+        self.assertLess(after, before)
+        default_ids = {c["id"] for c in self.client.get("/api/charts").json()["items"]}
+        self.assertNotIn(30, default_ids)
+        deleted_items = self.client.get("/api/charts", params={"status": "deleted"}).json()["items"]
+        self.assertTrue(
+            deleted_items and all(c["id"] == 30 and c["is_deleted"] for c in deleted_items)
+        )
+        restore = self.client.put("/api/songs/30/deleted", json={"deleted": False})
+        self.assertEqual(restore.status_code, 200)
+        self.assertEqual(self.client.get("/api/summary").json()["total"], before)

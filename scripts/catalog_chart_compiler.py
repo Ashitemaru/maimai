@@ -185,24 +185,50 @@ def published_baseline(catalog):
     }
 
 
-def source_lag(lxns, fish):
-    """Songs (STD id / DX id+10000) present in only one of 落雪 and 水鱼; utage excluded.
+def source_lag(lxns, fish, published=None):
+    """Detect genuine one-sided version lag while tolerating deleted songs.
 
-    Both sources gain every monthly update's new songs, so unequal lists mean one of
-    them has not caught up yet and its differing values are not real disagreements.
+    Songs already present in the previously published baseline that vanish from one
+    source are deletions (e.g. Diving-Fish dropping removed songs while LXNS retains
+    them), not lag. Likewise, if all shared charts already agree on constants,
+    remaining single-source songs do not indicate a version-update lag.
     """
-    ours = {
-        (str(song["id"] + 10000 if kind == "dx" else song["id"]), "DX" if kind == "dx" else "SD")
-        for song in lxns.get("songs", [])
-        for kind, charts in song.get("difficulties", {}).items()
-        if charts and kind in ("standard", "dx")
-    }
-    theirs = {
-        (str(row["id"]), row["type"])
-        for row in fish or []
-        if row.get("type") in ("SD", "DX") and int(row["id"]) < 100000
-    }
-    return {"lxns_only": len(ours - theirs), "divingfish_only": len(theirs - ours)}
+    ours = {}
+    for song in lxns.get("songs", []):
+        for kind, charts in song.get("difficulties", {}).items():
+            if charts and kind in ("standard", "dx"):
+                cid = str(song["id"] + 10000 if kind == "dx" else song["id"])
+                ftype = "DX" if kind == "dx" else "SD"
+                ours[(cid, ftype)] = {
+                    c["difficulty"]: float(c["level_value"])
+                    for c in charts
+                    if c.get("level_value") is not None
+                }
+    theirs = {}
+    for row in fish or []:
+        if row.get("type") in ("SD", "DX") and int(row["id"]) < 100000:
+            ds = row.get("ds") or []
+            theirs[(str(row["id"]), row["type"])] = {
+                idx: float(val) for idx, val in enumerate(ds) if val is not None
+            }
+    published_songs = set()
+    for chart_key in published or {}:
+        cid = str(chart_key).split(":", 1)[0]
+        if cid.isdigit() and int(cid) < 100000:
+            published_songs.add((cid, "DX" if int(cid) >= 10000 else "SD"))
+    lxns_only = (set(ours) - set(theirs)) - published_songs
+    fish_only = (set(theirs) - set(ours)) - published_songs
+    if not lxns_only and not fish_only:
+        return {"lxns_only": 0, "divingfish_only": 0}
+    shared_const_diffs = 0
+    for key in set(ours) & set(theirs):
+        l_map, f_map = ours[key], theirs[key]
+        for diff in set(l_map) & set(f_map):
+            if abs(l_map[diff] - f_map[diff]) > 1e-6:
+                shared_const_diffs += 1
+    if shared_const_diffs == 0:
+        return {"lxns_only": 0, "divingfish_only": 0}
+    return {"lxns_only": len(lxns_only), "divingfish_only": len(fish_only)}
 
 
 def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None, lag=None):
@@ -538,15 +564,17 @@ def _base_legacy_catalog(directory, lxns, versions):
 def calculate(directory, document=None):
     document = _decision_document(directory, document)
     lxns, versions, review = _load_evidence(directory, document)
+    published = read(Path(directory) / BASELINE, {"charts": {}})["charts"]
     result = compile_charts(
         lxns,
         _base_legacy_catalog(directory, lxns, versions),
         review,
         document,
-        read(Path(directory) / BASELINE, {"charts": {}})["charts"],
+        published,
         source_lag(
             read(Path(directory) / "raw/lxns_songs.json", {"songs": []}),
             read(Path(directory) / "raw/divingfish_music_data.json", []),
+            published=published,
         ),
     )
     return {**result, "lxns": lxns, "versions": versions, "document": document}
