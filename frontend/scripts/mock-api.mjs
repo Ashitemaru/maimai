@@ -238,6 +238,7 @@ function routes(s) {
       return { authenticated: false, auth_required: s.auth.required };
     },
     'GET /api/version': () => ({ token: crypto.randomUUID() }),
+    'GET /api/songs/deleted': () => ({ items: [] }),
     'GET /api/settings/preferences': () => s.preferences,
     'PUT /api/settings/preferences': ({ body }) => (s.preferences = body),
     'GET /api/settings/divingfish': () => ({ configured: s.divingfish.configured }),

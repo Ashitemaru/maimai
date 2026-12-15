@@ -272,10 +272,11 @@ class AppTests(FixtureAppCase):
         self.assertLess(after, before)
         default_ids = {c["id"] for c in self.client.get("/api/charts").json()["items"]}
         self.assertNotIn(30, default_ids)
-        deleted_items = self.client.get("/api/charts", params={"status": "deleted"}).json()["items"]
-        self.assertTrue(
-            deleted_items and all(c["id"] == 30 and c["is_deleted"] for c in deleted_items)
-        )
+        table_ids = {c["id"] for c in self.client.get("/api/completion-table").json()["items"]}
+        self.assertNotIn(30, table_ids)
+        deleted_list = self.client.get("/api/songs/deleted").json()["items"]
+        self.assertEqual([item["song_id"] for item in deleted_list], [30])
         restore = self.client.put("/api/songs/30/deleted", json={"deleted": False})
         self.assertEqual(restore.status_code, 200)
+        self.assertEqual(self.client.get("/api/songs/deleted").json()["items"], [])
         self.assertEqual(self.client.get("/api/summary").json()["total"], before)

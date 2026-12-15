@@ -452,6 +452,9 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
                   preferencesError={preferencesError}
                   onRetryPreferences={retryPreferences}
                   onSavePreferences={savePreferences}
+                  revision={revision}
+                  onChanged={refresh}
+                  notify={notify}
                 />
               )}
             </>

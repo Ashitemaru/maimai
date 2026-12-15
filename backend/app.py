@@ -454,6 +454,10 @@ def create_app(store=None, updater=None):
             raise record_conflict(chart_key) from None
         return {"chart": public(item) if item else None}
 
+    @app.get("/api/songs/deleted")
+    def deleted_songs():
+        return store.deleted_songs_list()
+
     @app.put("/api/songs/{song_id}/deleted")
     def set_song_deleted(song_id: int, value: SongDeletedInput):
         try:

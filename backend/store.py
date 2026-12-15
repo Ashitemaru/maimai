@@ -408,6 +408,31 @@ class Store(APRecords):
                 conn.execute("DELETE FROM deleted_songs WHERE song_id=?", (song_id,))
         return {"song_id": song_id, "deleted": bool(deleted)}
 
+    def deleted_songs_list(self):
+        with self.db() as conn:
+            rows = conn.execute(
+                "SELECT song_id, created_at FROM deleted_songs ORDER BY created_at DESC, song_id ASC"
+            ).fetchall()
+        by_song = {}
+        for c in self.catalog.values():
+            by_song.setdefault(c["id"], c)
+        items = []
+        for row in rows:
+            sid = row["song_id"]
+            chart = by_song.get(sid)
+            items.append(
+                {
+                    "song_id": sid,
+                    "title": chart["title"] if chart else f"ID {sid}",
+                    "artist": chart.get("artist", "") if chart else "",
+                    "type": chart.get("type", "dx" if sid >= 10000 else "standard")
+                    if chart
+                    else ("dx" if sid >= 10000 else "standard"),
+                    "deleted_at": row["created_at"],
+                }
+            )
+        return {"items": items}
+
     def all_charts(self, connection=None):
         """Shared read-only rows; pass a connection to see its uncommitted writes."""
         if connection is not None:

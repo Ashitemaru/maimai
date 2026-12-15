@@ -249,7 +249,7 @@ export function Detail({
       if (active.current) setBusy(false);
       return;
     }
-    committed(nextDeleted ? '已标记为已删除歌曲，可在「已删除」中恢复' : '已恢复该歌曲');
+    committed(nextDeleted ? '已标记为已删除歌曲，可在「设置」中撤销' : '已恢复该歌曲');
   }
   return (
     <Drawer title="谱面记录" onClose={onClose}>

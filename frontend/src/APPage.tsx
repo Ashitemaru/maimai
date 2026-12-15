@@ -393,7 +393,6 @@ export function APPage({
                   ['complete', '已完成'],
                   ['incomplete', '未完成'],
                   ['conflict', '待核对'],
-                  ['deleted', '已删除'],
                 ].map(([value, label]) => (
                   <button
                     key={value}

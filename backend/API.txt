@@ -61,11 +61,11 @@ GET /api/chart-filters?group=all|low|high|catalog
   Options cover the full group regardless of active chart filters. Levels/constants
   sort ascending; versions sort chronologically with unknown last.
 GET /api/charts?q=&group=all|low|high|catalog&difficulty=0..4&type=standard|dx
-  &status=all|complete|incomplete|ap|legacy|conflict|deleted&constant_min=&constant_max=
+  &status=all|complete|incomplete|ap|legacy|conflict&constant_min=&constant_max=
   &level=&venue=&version=&offset=0&limit=100&sort=constant_desc|constant_asc|title
   -> {items:[Chart],total,offset,limit}
-  Manually deleted songs (PUT /api/songs/{song_id}/deleted {deleted}) are excluded from
-  default lists, summaries, completion tables and matrices, and shown only under status=deleted.
+  Manually deleted songs (GET /api/songs/deleted, PUT /api/songs/{song_id}/deleted {deleted})
+  are excluded from all chart lists, summaries, completion tables and matrices.
   Default and group=catalog lists include all non-Utage catalog charts. low/high are
   internal legacy-source filters, not separate libraries in the frontend.
   Constant sorts use numeric song_id ascending as the first tiebreaker, then type,
