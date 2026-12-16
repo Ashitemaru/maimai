@@ -114,12 +114,25 @@ def public_diff(value):
     }
 
 
-def public_warnings(prepared, built):
+def public_warnings(prepared, built, *, stage_dir=None, deleted_song_ids=None):
     messages = [w["message"] for w in prepared.get("warnings", [])]
     pending = built.get("counts", {}).get("pending", 0)
     if pending:
         messages.append(f"{pending} 张谱面待裁决")
     missing = prepared.get("diff", {}).get("counts", {}).get("missing_charts", 0)
+    if missing and stage_dir is not None:
+        retained_path = Path(stage_dir) / "retained_lxns_records.json"
+        if retained_path.exists():
+            deleted = set(deleted_song_ids or ())
+            retained = json.loads(retained_path.read_text(encoding="utf-8"))
+            missing = sum(
+                1
+                for song in retained.get("songs", [])
+                for kind, charts in song.get("difficulties", {}).items()
+                if kind in ("standard", "dx")
+                and (int(song["id"]) + (10000 if kind == "dx" else 0)) not in deleted
+                for _ in charts
+            )
     if missing:
         messages.append(f"落雪本次缺少 {missing} 张旧谱，原始记录和个人成绩已保留")
     return messages
@@ -611,7 +624,12 @@ class CatalogUpdates:
                     message="曲库已更新",
                     finished_at=now(),
                     diff=public_diff(result.get("diff", {})),
-                    warnings=public_warnings(result, built),
+                    warnings=public_warnings(
+                        result,
+                        built,
+                        stage_dir=self.store.catalog_directory(),
+                        deleted_song_ids=self.store.deleted_song_ids(),
+                    ),
                 )
                 self._state["remy"] = self._remy_summary()
                 self._state["remy"].update(status="queued", message="正在准备版本核准")

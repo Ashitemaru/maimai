@@ -373,6 +373,10 @@ class Store(APRecords):
                 conn.execute("DELETE FROM deleted_songs WHERE song_id=?", (song_id,))
         return {"song_id": song_id, "deleted": bool(deleted)}
 
+    def deleted_song_ids(self):
+        with self.db() as conn:
+            return {row["song_id"] for row in conn.execute("SELECT song_id FROM deleted_songs")}
+
     def deleted_songs_list(self):
         with self.db() as conn:
             rows = conn.execute(

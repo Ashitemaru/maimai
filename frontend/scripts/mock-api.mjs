@@ -569,6 +569,7 @@ function routes(s) {
       return result;
     },
     'GET /api/bilibili/jobs': () => ({ items: s.bilibili.jobs }),
+    'GET /api/bilibili/ignored': () => ({ items: [] }),
     'GET /api/bilibili/jobs/:id': ({ params }) =>
       s.bilibili.jobs.find((item) => item.job_id === params.id),
     'POST /api/bilibili/jobs/:id/retry': ({ params }) => {

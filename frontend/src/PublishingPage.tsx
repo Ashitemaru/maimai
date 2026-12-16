@@ -205,6 +205,9 @@ export function PublishingPage({ onOpenCover }: { onOpenCover?: () => void } = {
   const [orderCheck, setOrderCheck] = useState<PublishingOrderCheck | null>(null);
   const [checkingOrder, setCheckingOrder] = useState(false);
   const [jobs, setJobs] = useState<PublishingJob[]>([]);
+  const [ignoredVideos, setIgnoredVideos] = useState<
+    { bvid: string; title: string; ignored_at: string }[]
+  >([]);
   const [loading, setLoading] = useState(false);
   const [listingLoaded, setListingLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -251,6 +254,7 @@ export function PublishingPage({ onOpenCover }: { onOpenCover?: () => void } = {
     setVideos([]);
     setCollections([]);
     setJobs([]);
+    setIgnoredVideos([]);
     setPage(1);
     setHasMore(false);
     setLoading(false);
@@ -312,14 +316,18 @@ export function PublishingPage({ onOpenCover }: { onOpenCover?: () => void } = {
         unavailable_collections: string[];
       }>(`/bilibili/videos?page=${page}`, { signal: controller.signal }),
       api<{ items: PublishingJob[] }>('/bilibili/jobs', { signal: controller.signal }),
+      api<{ items: { bvid: string; title: string; ignored_at: string }[] }>('/bilibili/ignored', {
+        signal: controller.signal,
+      }),
     ])
-      .then(([listing, history]) => {
+      .then(([listing, history, ignored]) => {
         if (controller.signal.aborted || generation !== sessionGeneration.current) return;
         setVideos(listing.items);
         setHasMore(listing.has_more);
         setCollections(listing.collections);
         setUnavailableCollections(listing.unavailable_collections);
         setJobs(history.items);
+        setIgnoredVideos(ignored.items || []);
         setListingLoaded(true);
       })
       .catch((error) => {
@@ -577,6 +585,38 @@ export function PublishingPage({ onOpenCover }: { onOpenCover?: () => void } = {
     }
   }
 
+  async function setVideoIgnored(bvid: string, ignored: boolean, title = '') {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api(`/bilibili/videos/${encodeURIComponent(bvid)}/ignored`, {
+        method: 'PUT',
+        body: JSON.stringify({ ignored, title }),
+      });
+      if (ignored) {
+        setVideos((prev) => prev.filter((item) => item.bvid !== bvid));
+        if (video?.bvid === bvid) {
+          setVideo(null);
+          setPrepared(null);
+          setJob(null);
+        }
+        setIgnoredVideos((prev) => [
+          { bvid, title: title || bvid, ignored_at: new Date().toISOString() },
+          ...prev.filter((item) => item.bvid !== bvid),
+        ]);
+        notify('已标记为无需整理，可在下方撤销');
+      } else {
+        setIgnoredVideos((prev) => prev.filter((item) => item.bvid !== bvid));
+        notify('已恢复到待整理列表');
+        setRefresh((value) => value + 1);
+      }
+    } catch (error) {
+      notify(messageOf(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="publishing-page">
       <div className="heading">
@@ -737,7 +777,17 @@ export function PublishingPage({ onOpenCover }: { onOpenCover?: () => void } = {
           </section>
           {video && (
             <section className="settings-panel">
-              <h2>稿件信息</h2>
+              <div className="deleted-song-row">
+                <h2>稿件信息</h2>
+                <button
+                  type="button"
+                  className="btn quiet"
+                  disabled={publishingBusy}
+                  onClick={() => void setVideoIgnored(video.bvid, true, video.title)}
+                >
+                  无需整理
+                </button>
+              </div>
               <a
                 href={`https://www.bilibili.com/video/${video.bvid}`}
                 target="_blank"
@@ -978,6 +1028,31 @@ export function PublishingPage({ onOpenCover }: { onOpenCover?: () => void } = {
                   <PublishingSteps steps={item.steps} />
                 </div>
               ))}
+            </section>
+          )}
+          {ignoredVideos.length > 0 && (
+            <section className="settings-panel" aria-labelledby="ignored-videos-title">
+              <h2 id="ignored-videos-title">无需整理的稿件（{ignoredVideos.length}）</h2>
+              <ul className="deleted-song-list">
+                {ignoredVideos.map((item) => (
+                  <li key={item.bvid} className="deleted-song-row">
+                    <div className="deleted-song-info">
+                      <strong>{item.title || item.bvid}</strong>
+                      <div className="deleted-song-meta">
+                        <span>{item.bvid}</span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={publishingBusy}
+                      onClick={() => void setVideoIgnored(item.bvid, false)}
+                    >
+                      恢复
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
         </>

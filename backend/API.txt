@@ -238,6 +238,8 @@ GET /api/bilibili/login/{login_id} -> {state,account?}
 DELETE /api/bilibili/session -> removes the locally saved Bilibili session.
 GET /api/bilibili/videos?page=1
   -> {items,has_more,page,collections:[{id,title,sections:[{id,title}]}],unavailable_collections}
+  Videos marked ignored via PUT /api/bilibili/videos/{bvid}/ignored {ignored,title?} are
+  omitted from this listing and listed under GET /api/bilibili/ignored for undo.
   Lists every upload of the signed-in account, including ones still in review. Each item
   has organized=true when it is already a member of a handplay collection named
   "maimai <level> AP" (for example maimai 13+ AP). Unorganized uploads come first, then

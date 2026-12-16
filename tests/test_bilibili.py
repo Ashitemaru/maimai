@@ -162,6 +162,21 @@ class StaleTitleTests(ServiceCase):
         self.assertEqual(item["proposed_title"], TITLE)
         self.assertEqual([r["code"] for r in item["reasons"]], ["collection_title"])
 
+    def test_ignore_and_restore_video_hides_from_listing(self):
+        from backend.bilibili import IgnoreVideoInput
+
+        self.client.videos = lambda page: {
+            "items": [{"bvid": BV, "aid": 456, "title": "Non-maimai vlog", "created_at": 1}],
+            "has_more": False,
+        }
+        self.assertEqual([v["bvid"] for v in self.service.videos(1)["items"]], [BV])
+        self.service.set_video_ignored(BV, IgnoreVideoInput(ignored=True, title="Non-maimai vlog"))
+        self.assertEqual(self.service.videos(1)["items"], [])
+        self.assertEqual([v["bvid"] for v in self.service.ignored_videos()["items"]], [BV])
+        self.service.set_video_ignored(BV, IgnoreVideoInput(ignored=False))
+        self.assertEqual([v["bvid"] for v in self.service.videos(1)["items"]], [BV])
+        self.assertEqual(self.service.ignored_videos()["items"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

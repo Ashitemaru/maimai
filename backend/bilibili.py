@@ -70,6 +70,12 @@ class ApplyInput(BaseModel):
     cover43: str = Field(max_length=MAX_BODY)
 
 
+class IgnoreVideoInput(BaseModel):
+    model_config = {"extra": "forbid"}
+    ignored: bool
+    title: str = Field(default="", max_length=200)
+
+
 def chart_ids(charts):
     return {int(c["chart_key"].split(":")[0]) for c in charts}
 
@@ -155,6 +161,11 @@ class BilibiliService:
                     job_id TEXT PRIMARY KEY, plan_id TEXT NOT NULL UNIQUE,
                     account_mid INTEGER NOT NULL, updated_at TEXT NOT NULL,
                     payload TEXT NOT NULL, cover16 TEXT, cover43 TEXT
+                );
+                CREATE TABLE IF NOT EXISTS bilibili_ignored_videos (
+                    account_mid INTEGER NOT NULL, bvid TEXT NOT NULL,
+                    title TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL,
+                    PRIMARY KEY(account_mid, bvid)
                 );
             """)
             # If the process stopped after sending, preserve the per-step write marker.
@@ -340,12 +351,65 @@ class BilibiliService:
         }
         return self._listing_cache
 
+    def _ignored_bvids(self, account_mid):
+        with self.store.db() as db:
+            return {
+                row["bvid"]
+                for row in db.execute(
+                    "SELECT bvid FROM bilibili_ignored_videos WHERE account_mid=?",
+                    (account_mid,),
+                ).fetchall()
+            }
+
+    def ignored_videos(self):
+        session = self._session()
+        if session is None:
+            return {"items": []}
+        mid = session["account"]["mid"]
+        with self.store.db() as db:
+            rows = db.execute(
+                "SELECT bvid, title, updated_at FROM bilibili_ignored_videos "
+                "WHERE account_mid=? ORDER BY updated_at DESC, bvid ASC",
+                (mid,),
+            ).fetchall()
+        return {
+            "items": [
+                {"bvid": r["bvid"], "title": r["title"], "ignored_at": r["updated_at"]}
+                for r in rows
+            ]
+        }
+
+    def set_video_ignored(self, bvid, body):
+        bvid = validate_bvid(bvid)
+        session = self._session()
+        if session is None:
+            raise BilibiliError("请先扫码连接 B 站账号", status=401)
+        mid = session["account"]["mid"]
+        with self.store.db() as db:
+            if body.ignored:
+                db.execute(
+                    "INSERT INTO bilibili_ignored_videos(account_mid, bvid, title, updated_at) "
+                    "VALUES (?, ?, ?, ?) ON CONFLICT(account_mid, bvid) DO UPDATE SET "
+                    "title=CASE WHEN excluded.title!='' THEN excluded.title ELSE title END, "
+                    "updated_at=excluded.updated_at",
+                    (mid, bvid, body.title.strip(), now()),
+                )
+            else:
+                db.execute(
+                    "DELETE FROM bilibili_ignored_videos WHERE account_mid=? AND bvid=?",
+                    (mid, bvid),
+                )
+        self._listing_cache = None
+        return {"bvid": bvid, "ignored": body.ignored}
+
     def videos(self, page):
         # Page 1 re-reads membership; later pages reuse that snapshot so paging stays
         # consistent and does not re-read every collection.
         with self.client() as (client, account):
             listing = self._listing(client, account, refresh=page == 1)
-        items, start = listing["items"], (page - 1) * 20
+            ignored = self._ignored_bvids(account["mid"])
+        items = [item for item in listing["items"] if item["bvid"] not in ignored]
+        start = (page - 1) * 20
         return {
             "items": items[start : start + 20],
             "page": page,
@@ -1098,6 +1162,15 @@ def bilibili_router(service):
     @router.get("/videos")
     def videos(page: int = Query(default=1, ge=1, le=100)):
         return call(service.videos, page)
+
+    @router.get("/ignored")
+    def ignored():
+        return call(service.ignored_videos)
+
+    @router.put("/videos/{bvid}/ignored")
+    async def set_ignored(bvid: str, request: Request):
+        body = await input_body(request, IgnoreVideoInput, 4096)
+        return call(service.set_video_ignored, bvid, body)
 
     @router.get("/stale")
     def stale():
