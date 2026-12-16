@@ -154,6 +154,51 @@ def arcade_candidates(document):
     return candidates
 
 
+def arcade_remaster_candidates(document):
+    """Fallback JP release version for Re:MASTER sheets when RemyWiki has no evidence."""
+    rows = document.get("songs", []) if isinstance(document, dict) else []
+    candidates = []
+    for row in rows:
+        if not isinstance(row, dict) or not all(
+            isinstance(row.get(k), str) for k in ("songId", "title", "artist")
+        ):
+            continue
+        for source_type, kind in (("std", "standard"), ("dx", "dx")):
+            sheets = [
+                sheet
+                for sheet in row.get("sheets", [])
+                if sheet.get("type") == source_type and sheet.get("difficulty") == "remaster"
+            ]
+            if not sheets:
+                continue
+            versions = {version_name(sheet.get("version")) for sheet in sheets}
+            for version in sorted(versions, key=lambda value: value or ""):
+                if not version:
+                    continue
+                evidence = {
+                    "field": "sheets[].version",
+                    "source_sheet_type": source_type,
+                    "sheets": [
+                        {"difficulty": "remaster", "version": s.get("version")} for s in sheets
+                    ],
+                    "version_consistent": len(versions) == 1,
+                }
+                candidates.append(
+                    _candidate(
+                        "arcade_songs",
+                        row["songId"],
+                        kind,
+                        row["title"],
+                        row["artist"],
+                        version,
+                        None,
+                        evidence,
+                        ARCADE_URL,
+                    )
+                )
+    return candidates
+
+
 def remy_candidate(record, song, kind):
     source = record.get("source_url", record.get("jp_release_source"))
     version = record.get("jp_release_version")
@@ -241,6 +286,9 @@ def resolve_versions(lxns, arcade, remy_records, remy_conflicts=None, decision_r
     by_title_type = defaultdict(list)
     for candidate in candidates:
         by_title_type[(normalize(candidate["title"]), candidate["type"])].append(candidate)
+    remaster_by_title_type = defaultdict(list)
+    for candidate in arcade_remaster_candidates(arcade):
+        remaster_by_title_type[(normalize(candidate["title"]), candidate["type"])].append(candidate)
     records = list(remy_records or [])
     conflict_keys = set()
     for conflict in (remy_conflicts or {}).get("conflicts", []):
@@ -257,11 +305,15 @@ def resolve_versions(lxns, arcade, remy_records, remy_conflicts=None, decision_r
                 scopes.append(("chart", f"{song['id']}:{kind}:4", 4))
             for scope, key, difficulty in scopes:
                 fp = object_fingerprint(song, kind)
-                potential = (
-                    deepcopy(by_title_type[(normalize(song["title"]), kind)])
-                    if scope == "ordinary_format"
-                    else [c for r in records if (c := remy_candidate(r, song, kind))]
-                )
+                if scope == "ordinary_format":
+                    potential = deepcopy(by_title_type[(normalize(song["title"]), kind)])
+                else:
+                    remy_list = [c for r in records if (c := remy_candidate(r, song, kind))]
+                    potential = (
+                        remy_list
+                        if remy_list or key in conflict_keys
+                        else deepcopy(remaster_by_title_type[(normalize(song["title"]), kind)])
+                    )
                 # Exact duplicate evidence is harmless; differing evidence with the same identity needs a review.
                 unique = {}
                 for candidate in potential:

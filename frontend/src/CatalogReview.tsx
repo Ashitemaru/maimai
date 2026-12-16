@@ -635,6 +635,10 @@ export function CatalogReview({ control }: { control: CatalogUpdateControl }) {
   }
   const admitted = data?.counts.admitted,
     pendingCount = data?.counts.pending;
+  const hasManual = (saved?.records.length ?? 0) > 0;
+  if (!loading && !loadError && !pendingCount && !hasManual && !decisionsPending && !operation) {
+    return null;
+  }
   return (
     <section className="settings-panel catalog-review" id="catalog-record-review">
       <div className="catalog-panel-title">

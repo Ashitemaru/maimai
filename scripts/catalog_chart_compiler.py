@@ -263,7 +263,9 @@ def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None
                     continue
                 options = []
                 allowed_sources = (
-                    ({"remywiki"} if index == 4 else {"arcade_songs"}) if is_jp else {"lxns"}
+                    ({"remywiki", "arcade_songs"} if index == 4 else {"arcade_songs"})
+                    if is_jp
+                    else {"lxns"}
                 )
                 for option in source_field["options"]:
                     if option["source"] not in allowed_sources:
@@ -348,6 +350,7 @@ def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None
                 remy_counts["total"] += 1
                 verified = bool(flat["jp_release_version"]) and flat["release_status"] in (
                     "verified",
+                    "resolved",
                     "manual",
                 )
                 remy_counts["verified" if verified else "pending"] += 1

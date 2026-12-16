@@ -62,6 +62,16 @@ class CatalogBuildTests(PipelineCase):
         self.assertEqual(charts["3:3"]["constant"], 12.5)
         self.assertEqual(review[(1, 3)]["status"], "resolved")
 
+    def test_remaster_falls_back_to_arcade_songs_when_remy_is_absent(self):
+        self.responses["arcade_songs.json"] = arcade(title="Song 2", version="CiRCLE")
+        self.prepare()
+        self.compile()
+        chart = self.charts()["2:4"]
+        self.assertEqual(
+            (chart["jp_release_version"], chart["release_status"]), ("CiRCLE", "resolved")
+        )
+        self.assertFalse(chart["version_pending"])
+
     def test_unknown_jp_version_waits_for_a_decision(self):
         self.responses["arcade_songs.json"] = arcade(title="Song 1", version="NEXT VERSION")
         self.prepare()
