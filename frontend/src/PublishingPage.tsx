@@ -777,11 +777,11 @@ export function PublishingPage({ onOpenCover }: { onOpenCover?: () => void } = {
           </section>
           {video && (
             <section className="settings-panel">
-              <div className="deleted-song-row">
+              <div className="publishing-section-head">
                 <h2>稿件信息</h2>
                 <button
                   type="button"
-                  className="btn quiet"
+                  className="btn"
                   disabled={publishingBusy}
                   onClick={() => void setVideoIgnored(video.bvid, true, video.title)}
                 >
