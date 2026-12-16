@@ -1,6 +1,5 @@
 """Catalog build end to end: fetched sources -> review -> adjudication -> published charts."""
 
-import copy
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,10 +8,9 @@ from unittest.mock import patch
 from backend.catalog_decisions import CatalogDecisions, StaleDecisionError
 from backend.catalog_updates import CatalogUpdates
 from backend.store import Store
-from scripts.catalog_chart_compiler import validate_chart_decisions
 from scripts.catalog_pipeline import atomic_json, prepare_update
 from scripts.catalog_validate import validate
-from tests.fixtures.catalog import PipelineCase, arcade, document, fish, song
+from tests.fixtures.catalog import PipelineCase, arcade, document, song
 from tests.support import empty_personal_database
 
 
@@ -45,43 +43,10 @@ class CatalogBuildTests(PipelineCase):
         with self.assertRaisesRegex(ValueError, "raw source hash"):
             validate(self.stage)
 
-    def test_conflict_goes_to_review_until_every_field_is_chosen(self):
-        self.with_comparable_sources()
+    def test_jp_version_conflict_goes_to_review_and_is_permanent(self):
+        self.with_conflicting_jp_versions()
         self.assertEqual(self.compile()["pending_charts"], 1)
         self.assertEqual(list(self.charts()), ["2:4"])
-        record = self.record()
-        self.assertEqual(
-            {f["field_key"] for f in record["fields"]}, {"artist", "constant", "level"}
-        )
-        first = record["fields"][0]
-        partial = [{"field_key": first["field_key"], "option_id": first["options"][0]["option_id"]}]
-        with self.assertRaisesRegex(ValueError, "全部"):
-            validate_chart_decisions(self.review(), 1, 3, partial)
-        self.adjudicate(self.choose())
-        self.compile()
-        chart = self.charts()["1:3"]
-        self.assertEqual((chart["artist"], chart["constant"]), ("Other Artist", 14.4))
-
-    def test_chosen_values_survive_source_changes_and_removal(self):
-        self.with_comparable_sources()
-        self.adjudicate(self.choose())
-        self.compile()
-        changed = copy.deepcopy(self.read("raw/divingfish_music_data.json"))
-        changed[0]["basic_info"]["artist"] = "Completely New Artist"
-        changed[0]["ds"][3] = 15.0
-        for source in (changed, []):
-            self.rehash_source("divingfish_music_data.json", source)
-            self.compile()
-            chart = self.charts()["1:3"]
-            self.assertEqual((chart["artist"], chart["constant"]), ("Other Artist", 14.4))
-
-    def test_jp_version_decision_is_permanent_when_candidates_change(self):
-        first = arcade(title="Song 1", version="MURASAKi PLUS", external_id="a")["songs"][0]
-        second = arcade(title="Song 1", version="MiLK", external_id="b")["songs"][0]
-        self.responses["arcade_songs.json"] = {"songs": [first, second]}
-        self.prepare()
-        self.compile()
-        self.assertNotIn("1:3", self.charts())
         self.adjudicate(self.choose(jp_release_version="MURASAKi PLUS"))
         changed = arcade(title="Song 1", version="FiNALE", external_id="c")
         self.rehash_source("arcade_songs.json", changed)
@@ -89,44 +54,13 @@ class CatalogBuildTests(PipelineCase):
         self.assertEqual(self.record()["fields"], [])
         self.assertEqual(self.charts()["1:3"]["jp_release_version"], "MURASAKi PLUS")
 
-    def test_numeric_choice_yields_once_sources_agree(self):
-        self.update_sources([song(1)], [fish(1, 14.4)])
-        self.adjudicate(self.choose())
-        charts, _ = self.update_sources([song(1, 13.0)], [fish(1, 14.4)])
-        self.assertEqual(charts["1:3"]["constant"], 14.4)
-        charts, review = self.update_sources([song(1, 13.8)], [fish(1, 13.8)])
-        self.assertEqual(charts["1:3"]["constant"], 13.8)
-        self.assertEqual(review[(1, 3)]["decisions"], [])
-
-    def test_published_chart_keeps_values_while_sources_disagree(self):
-        self.update_sources([song(1)], [fish(1, 13.0)])
-        charts, review = self.update_sources(
-            [song(1, 13.4), song(3)], [fish(1, 13.0), fish(3, 12.5)]
-        )
+    def test_lxns_constant_updates_directly_without_secondary_source(self):
+        charts, _ = self.update_sources([song(1, 13.0)])
         self.assertEqual(charts["1:3"]["constant"], 13.0)
-        self.assertEqual((review[(1, 3)]["status"], review[(1, 3)]["published"]), ("pending", True))
-        self.assertNotIn("3:3", charts)  # A new conflicting chart is never published.
-        charts, review = self.update_sources([song(1, 13.4)], [fish(1, 13.4)])
+        charts, review = self.update_sources([song(1, 13.4), song(3, 12.5)])
         self.assertEqual(charts["1:3"]["constant"], 13.4)
+        self.assertEqual(charts["3:3"]["constant"], 12.5)
         self.assertEqual(review[(1, 3)]["status"], "resolved")
-
-    def test_lagging_source_defers_differences_without_review(self):
-        self.update_sources([song(1)], [fish(1, 13.0)])
-        charts, review = self.update_sources([song(1, 13.4), song(3)], [fish(1, 13.0)])
-        self.assertEqual(charts["1:3"]["constant"], 13.0)
-        self.assertEqual(review[(1, 3)]["status"], "resolved")
-        self.assertIn("3:3", charts)
-        self.assertEqual(self.read("catalog.json")["counts"]["source_lag"]["lxns_only"], 1)
-        charts, _ = self.update_sources([song(1, 13.4), song(3)], [fish(1, 13.4), fish(3, 12.5)])
-        self.assertEqual(charts["1:3"]["constant"], 13.4)
-
-    def test_deleted_song_missing_in_divingfish_does_not_trigger_source_lag(self):
-        self.update_sources([song(1, 13.0), song(2, 12.5)], [fish(1, 13.0), fish(2, 12.5)])
-        # Diving-Fish removes deleted song 2 while LXNS retains it; real conflict on song 1 must surface.
-        charts, review = self.update_sources([song(1, 13.4), song(2, 12.5)], [fish(1, 13.0)])
-        self.assertEqual(self.read("catalog.json")["counts"]["source_lag"]["lxns_only"], 0)
-        self.assertEqual(charts["1:3"]["constant"], 13.0)
-        self.assertEqual(review[(1, 3)]["status"], "pending")
 
     def test_unknown_jp_version_waits_for_a_decision(self):
         self.responses["arcade_songs.json"] = arcade(title="Song 1", version="NEXT VERSION")
@@ -148,7 +82,7 @@ class CatalogServiceTests(PipelineCase):
 
     def setUp(self):
         super().setUp()
-        self.with_comparable_sources()
+        self.with_conflicting_jp_versions()
         self.compile()
         runtime = empty_personal_database(self.stage.parent / "runtime")
         self.store = Store(runtime=runtime, catalog_dir=self.stage)
@@ -200,7 +134,7 @@ class CatalogServiceTests(PipelineCase):
         ]
         item = {"id": 1, "difficulty": 3}
         for bad in (
-            base | {"records": [item | {"choices": choices[:1]}]},
+            base | {"records": [item | {"choices": []}]},
             base | {"records": [item | {"choices": choices}, item | {"choices": choices}]},
             base | {"records": [{"id": 1, "difficulty": 4, "choices": choices}]},
         ):
@@ -223,11 +157,11 @@ class CatalogServiceTests(PipelineCase):
             "base_decision_revision": current["decision_revision"],
         }
         with self.assertRaises(ValueError):
-            service.revoke_record(revoke | {"field_keys": ["artist", "not_a_field"]})
-        service.revoke_record(revoke | {"field_keys": ["artist"]})
+            service.revoke_record(revoke | {"field_keys": ["jp_release_version", "not_a_field"]})
+        service.revoke_record(revoke | {"field_keys": ["jp_release_version"]})
         self.assertEqual(self.finish(service), "succeeded")
         [pending] = service.record_review()["records"]
-        self.assertEqual([f["field_key"] for f in pending["fields"]], ["artist"])
+        self.assertEqual([f["field_key"] for f in pending["fields"]], ["jp_release_version"])
         self.assertIn("1:3", self.store.catalog)  # Published values stay while re-reviewed.
 
 

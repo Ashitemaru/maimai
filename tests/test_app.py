@@ -82,7 +82,19 @@ class AppTests(FixtureAppCase):
 
     def test_catalog_reload_publishes_new_charts_and_keeps_personal_records(self):
         self.store.import_provider(
-            {"records": [{"song_id": 30, "level_index": 0, "fc": "ap", "achievements": 100.6}]}
+            {
+                "success": True,
+                "code": 200,
+                "data": [
+                    {
+                        "id": 30,
+                        "type": "standard",
+                        "level_index": 0,
+                        "fc": "ap",
+                        "achievements": 100.6,
+                    }
+                ],
+            }
         )
         personal = self.store.db_path.read_bytes()
         snapshot = self.catalog_dir / "snapshots/new"
@@ -94,7 +106,7 @@ class AppTests(FixtureAppCase):
                     "SELECT data_json FROM charts WHERE id=30 AND difficulty=0"
                 ).fetchone()[0]
             )
-            chart.update(id=90001, title="New chart", divingfish_id="90001", external_ids=[])
+            chart.update(id=90001, title="New chart", external_ids=[])
             conn.execute(
                 "INSERT INTO charts VALUES (?,?,?,?)", (90001, 0, "standard", json.dumps(chart))
             )
@@ -150,13 +162,11 @@ class AppTests(FixtureAppCase):
         self.assertEqual(self.updater.calls, ["record-batch", "record-revoke"])
 
     def test_token_is_never_echoed_and_stored_private(self):
-        with patch.dict(os.environ, {"DIVINGFISH_IMPORT_TOKEN": ""}):
+        with patch.dict(os.environ, {"LXNS_USER_TOKEN": ""}):
             value = "test-not-a-real-token"
-            response = self.client.put("/api/settings/divingfish", json={"token": value})
+            response = self.client.put("/api/settings/lxns", json={"token": value})
             self.assertTrue(response.json()["configured"])
-            self.assertNotIn(
-                value, response.text + self.client.get("/api/settings/divingfish").text
-            )
+            self.assertNotIn(value, response.text + self.client.get("/api/settings/lxns").text)
             self.assertEqual(self.store.secret_path.stat().st_mode & 0o777, 0o600)
 
     def test_foreign_origin_or_host_is_rejected_and_data_is_uncached(self):

@@ -1,4 +1,4 @@
-"""Personal records: chart assembly, AP claims, and Diving-Fish score import."""
+"""Personal records: chart assembly, AP claims, and LXNS score import."""
 
 import json
 import sqlite3
@@ -91,7 +91,7 @@ class ProviderImportTests(TinyStoreCase):
     def test_sync_confirms_claim_and_keeps_ap_evidence(self):
         pending = self.save()["pending_record"]
         self.sync("fcp", achievements=101)
-        self.assertEqual(self.store.chart(self.key)["pending_record"]["reason"], "水鱼暂未显示 AP")
+        self.assertEqual(self.store.chart(self.key)["pending_record"]["reason"], "落雪暂未显示 AP")
         receipt = self.sync("app", achievements=101)
         chart = self.store.chart(self.key)
         self.assertEqual((receipt["confirmed"], receipt["pending"]), (1, 0))
@@ -101,7 +101,7 @@ class ProviderImportTests(TinyStoreCase):
             confirmation = conn.execute("SELECT * FROM ap_confirmations").fetchone()
             self.assertEqual(confirmation["claim_id"], pending["id"])
         # Confirmed AP survives a later missing or reduced remote score.
-        self.store.import_provider({"records": []})
+        self.store.import_provider({"success": True, "code": 200, "data": []})
         self.assertEqual(self.store.chart(self.key)["status"], "app")
         self.sync("fc")
         chart = self.store.chart(self.key)
@@ -113,9 +113,11 @@ class ProviderImportTests(TinyStoreCase):
         self.save()
         self.sync("fc")
         before = self.store.chart(self.key)
-        for extra in ({"achievements": float("nan")}, {"fc": "invalid"}, {"dxScore": -1}):
+        for extra in ({"achievements": float("nan")}, {"fc": "invalid"}, {"dx_score": -1}):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
-                self.store.import_provider({"records": [self.score(**extra)]})
+                self.store.import_provider(
+                    {"success": True, "code": 200, "data": [self.score(**extra)]}
+                )
             self.assertEqual(self.store.chart(self.key), before)
         self.assertEqual(count(self.store, "provider_syncs"), 1)
         self.assertEqual(count(self.store, "ap_confirmations"), 0)
@@ -141,17 +143,17 @@ class ScoreSyncJobTests(TinyStoreCase):
 
     def test_pull_confirms_claim_and_upstream_failure_keeps_scores(self):
         self.save()
-        job, get = self.run_sync(reply({"records": [self.score()]}))
+        job, get = self.run_sync(reply({"success": True, "code": 200, "data": [self.score()]}))
         self.assertEqual((job["state"], job["result"]["confirmed"]), ("succeeded", 1))
-        self.assertEqual(get.call_args.kwargs["headers"], {"Import-Token": TOKEN})
+        self.assertEqual(get.call_args.kwargs["headers"], {"X-User-Token": TOKEN})
         self.assertTrue(self.store.chart(self.key)["is_ap"])
-        before = self.store.meta("last_divingfish_sync")
+        before = self.store.meta("last_lxns_sync")
         for response, code in (
             (reply({}, status=401), "provider_error"),
-            (reply({"records": "broken"}), "invalid_scores"),
+            (reply({"success": True, "data": "broken"}), "invalid_scores"),
         ):
             with self.subTest(code=code):
                 job, _ = self.run_sync(response)
                 self.assertEqual((job["state"], job["error"]["code"]), ("failed", code))
-                self.assertEqual(self.store.meta("last_divingfish_sync"), before)
+                self.assertEqual(self.store.meta("last_lxns_sync"), before)
         self.assertTrue(self.store.chart(self.key)["is_ap"])

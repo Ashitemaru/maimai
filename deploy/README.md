@@ -126,7 +126,7 @@ A filesystem flock serializes the complete deployment. Uploading the current SHA
 a no-op. A consumed or failed upload is deleted; a rerun of the CI job uploads again.
 
 The deployer writes a recovery journal, stops the single application service
-(60-second systemd budget; a running Diving-Fish sync gives up after at most 40 seconds), changes `current` atomically and starts
+(60-second systemd budget; a running LXNS sync gives up after at most 40 seconds), changes `current` atomically and starts
 the new code.
 It accepts `/api/ready` only when `ok` is true and `release_sha` matches. A failed
 activation stops the new process before restoring the old pointer and restarting

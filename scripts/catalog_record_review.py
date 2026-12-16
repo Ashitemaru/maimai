@@ -139,26 +139,12 @@ def _field(song, field_key, field, raw_default, *, chart=None):
     }
 
 
-def _add_divingfish(fields, field_key, external_id, path, raw_value, identity):
-    field = fields[field_key]
-    name = field_key.rsplit(":", 1)[-1] if field["scope"] == "chart" else field_key.split(".")[-1]
-    value = _value(name, raw_value, field["type"])
-    if value is None:
-        return
-    option = _option("divingfish", external_id, path, raw_value, value, identity)
-    if not any(existing["option_id"] == option["option_id"] for existing in field["options"]):
-        field["options"].append(option)
-
-
-def build_record_review(lxns, fish, version_review=None):
-    """Per-song field candidates from LXNS/Diving-Fish values and JP version evidence.
+def build_record_review(lxns, version_review=None):
+    """Per-song field candidates from LXNS values and JP version evidence.
 
     Only the inputs of the chart compiler are produced: each field's key, label,
     scope/type, semantic domain, distinct source options and version reasons.
     """
-    fish_by_id = defaultdict(list)
-    for row in fish or []:
-        fish_by_id[str(row.get("id"))].append(row)
     version_by_song = defaultdict(list)
     for item in (version_review or {}).get("items", []):
         version_by_song[item["song_id"]].append(item)
@@ -168,7 +154,6 @@ def build_record_review(lxns, fish, version_review=None):
         fields = {
             f"song.{name}": _field(song, f"song.{name}", name, song[name]) for name in SONG_FIELDS
         }
-        fish_matches = []
         for kind, charts in song["difficulties"].items():
             if not charts:
                 continue
@@ -180,43 +165,6 @@ def build_record_review(lxns, fish, version_review=None):
                         original = None
                     field_key = f"chart:{key}:{name}"
                     fields[field_key] = _field(song, field_key, name, original, chart=chart)
-            expected = str(sid + 10000 if kind == "dx" else sid)
-            expected_type = "SD" if kind == "standard" else "DX"
-            fish_matches.extend(
-                (kind, row) for row in fish_by_id[expected] if row.get("type") == expected_type
-            )
-        for kind, row in fish_matches:
-            info = row.get("basic_info", {})
-            identity = {"title": row.get("title"), "artist": info.get("artist"), "type": kind}
-            for name in SONG_FIELDS:
-                value = row.get("title") if name == "title" else info.get(name)
-                path = "title" if name == "title" else f"basic_info.{name}"
-                _add_divingfish(fields, f"song.{name}", row["id"], path, value, identity)
-            if kind == "utage":
-                continue  # UTAGE level/constant/notes are LXNS-only.
-            for chart in song["difficulties"][kind]:
-                index = chart["difficulty"]
-                key = f"{sid}:{kind}:{index}"
-                for name, array in (("level", "level"), ("constant", "ds")):
-                    if index < len(row.get(array, [])):
-                        _add_divingfish(
-                            fields,
-                            f"chart:{key}:{name}",
-                            row["id"],
-                            f"{array}[{index}]",
-                            row[array][index],
-                            identity,
-                        )
-                if index < len(row.get("charts", [])):
-                    for name, source_name in (("note_designer", "charter"), ("notes", "notes")):
-                        _add_divingfish(
-                            fields,
-                            f"chart:{key}:{name}",
-                            row["id"],
-                            f"charts[{index}].{source_name}",
-                            row["charts"][index].get(source_name),
-                            identity,
-                        )
         for item in version_by_song[sid]:
             field_key = "version:" + item["object_key"]
             fields[field_key] = {

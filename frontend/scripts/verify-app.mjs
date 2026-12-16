@@ -203,23 +203,23 @@ const sections = {
 
   async 'score-sync'(app) {
     const page = await app.open('/#settings');
-    const panel = page.getByRole('region', { name: '同步水鱼成绩', exact: true });
-    const sync = panel.getByRole('button', { name: /从水鱼同步|正在同步…/ });
-    await panel.getByLabel(/Import-Token/).waitFor();
+    const panel = page.getByRole('region', { name: '同步落雪成绩', exact: true });
+    const sync = panel.getByRole('button', { name: /从落雪同步|正在同步…/ });
+    await panel.getByLabel(/个人 API 密钥/).waitFor();
     assert(await sync.isDisabled(), 'sync needs a saved token');
-    await panel.getByLabel(/Import-Token/).fill('fixture-token');
-    await button(panel, '保存 Token').click();
-    await panel.getByText('Import-Token · 已保存', { exact: true }).waitFor();
-    assert.equal(app.api.last('/api/settings/divingfish').body.token, 'fixture-token');
+    await panel.getByLabel(/个人 API 密钥/).fill('fixture-token');
+    await button(panel, '保存密钥').click();
+    await panel.getByText('个人 API 密钥 · 已保存', { exact: true }).waitFor();
+    assert.equal(app.api.last('/api/settings/lxns').body.token, 'fixture-token');
     const refreshes = app.api.count('/api/ap-records');
     await sync.click();
-    await panel.getByRole('status').filter({ hasText: '正在读取水鱼成绩' }).waitFor();
+    await panel.getByRole('status').filter({ hasText: '正在读取落雪成绩' }).waitFor();
     await panel.locator('.score-sync-receipt').getByText('15').waitFor();
-    await toast(page, '水鱼成绩已同步');
+    await toast(page, '落雪成绩已同步');
     assert(app.api.count('/api/ap-records') > refreshes, 'a finished sync refreshes records');
     app.api.state.syncOutcome = 'failed';
     await sync.click();
-    await toast(page, '水鱼暂时不可用');
+    await toast(page, '落雪暂时不可用');
     assert(await sync.isEnabled(), 'a failed job can be retried');
   },
 
@@ -330,7 +330,7 @@ const sections = {
     const confirm = button(review, '确认选择');
     await entry(0).waitFor();
     assert(await confirm.isDisabled());
-    await choose(0, 'divingfish');
+    await choose(0, 'arcade');
     await confirm.click();
     const dialog = page.getByRole('dialog');
     assert.match(await dialog.innerText(), /Link\(CoF\)/);
@@ -339,7 +339,7 @@ const sections = {
     const batch = app.api.last('/api/catalog/records/decisions/batch').body;
     assert.deepEqual(
       batch.records[0].choices.map((choice) => choice.option_id),
-      ['title-divingfish', 'constant-divingfish'],
+      ['title-arcade', 'constant-arcade'],
     );
     assert.equal(batch.base_catalog_revision, 'r2');
     await button(review, '人工记录').click();

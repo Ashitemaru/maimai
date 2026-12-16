@@ -8,7 +8,7 @@ export interface ScoreSyncJob {
 }
 export interface ScoreSyncStatus {
   job: ScoreSyncJob | null;
-  divingfish: {
+  lxns: {
     configured: boolean;
     last_sync: SyncResult | null;
   };

@@ -18,7 +18,7 @@ SOURCE_POLICY = {
     },
     "manual_field_exceptions": {
         "resolution": "explicit_user_source_choice",
-        "automatic_sources": ["lxns", "divingfish"],
+        "automatic_sources": ["lxns"],
         "shared_metadata": ["title", "artist", "bpm", "genre"],
         "cn_chart": ["level", "constant", "note_designer", "notes"],
         "forbidden_cross_region_fields": ["level", "constant", "cn_version", "jp_version"],
@@ -26,11 +26,6 @@ SOURCE_POLICY = {
         "source_changes_invalidate_decision": False,
         "all_conflicting_fields_required": True,
         "raw_identity_for_jp_matching": True,
-    },
-    "waterfish": {
-        "source": "divingfish",
-        "roles": ["cross_validation", "external_ids"],
-        "jp_release_authority": False,
     },
     "jp_ordinary_release": {
         "authority": "arcade_songs",

@@ -1,4 +1,4 @@
-"""Explicit Diving-Fish score pulls; the only personal score source."""
+"""Explicit LXNS score pulls; the only personal score source."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import httpx
 
-RECORDS_ENDPOINT = "https://www.diving-fish.com/api/maimaidxprober/player/records"
+RECORDS_ENDPOINT = "https://maimai.lxns.net/api/v0/user/maimai/player/scores"
 JOB_COOLDOWN_SECONDS = 3
 SHUTDOWN_GRACE_SECONDS = 40
 
@@ -33,23 +33,23 @@ def fetch_records(token):
     try:
         response = httpx.get(
             RECORDS_ENDPOINT,
-            headers={"Import-Token": token},
+            headers={"X-User-Token": token},
             timeout=30,
             follow_redirects=False,
         )
     except httpx.RequestError:
-        raise ScoreSyncError(502, "network_error", "暂时无法访问水鱼，本地记录已保留。") from None
+        raise ScoreSyncError(502, "network_error", "暂时无法访问落雪，本地记录已保留。") from None
     if response.status_code != 200:
         raise ScoreSyncError(
             502,
             "provider_error",
-            f"水鱼返回 HTTP {response.status_code}，请检查 Token 或稍后重试。本地记录已保留。",
+            f"落雪返回 HTTP {response.status_code}，请检查个人 API 密钥或稍后重试。本地记录已保留。",
         )
     try:
         return response.json()
     except ValueError:
         raise ScoreSyncError(
-            502, "invalid_response", "水鱼返回格式异常，本地记录已保留。"
+            502, "invalid_response", "落雪返回格式异常，本地记录已保留。"
         ) from None
 
 
@@ -67,20 +67,20 @@ class ScoreSync:
             job = copy.deepcopy(self._job)
         return {
             "job": job,
-            "divingfish": {
+            "lxns": {
                 "configured": bool(self.store.token()[0]),
-                "last_sync": self.store.meta("last_divingfish_sync"),
+                "last_sync": self.store.meta("last_lxns_sync"),
             },
         }
 
     def start(self):
         if not self.store.token()[0]:
-            raise ScoreSyncError(409, "no_token", "请先保存水鱼 Import-Token。")
+            raise ScoreSyncError(409, "no_token", "请先保存落雪个人 API 密钥。")
         with self._lock:
             if self._closed:
                 raise ScoreSyncError(503, "shutting_down", "服务正在重启，请稍后重试。")
             if self._job and self._job["state"] == "running":
-                raise ScoreSyncError(409, "sync_busy", "水鱼同步正在进行，请等待完成。")
+                raise ScoreSyncError(409, "sync_busy", "落雪同步正在进行，请等待完成。")
             if (
                 self._last_started is not None
                 and time.monotonic() - self._last_started < JOB_COOLDOWN_SECONDS
@@ -94,10 +94,10 @@ class ScoreSync:
             eligible = self.store.pending_snapshot()
             job = {
                 "id": str(uuid4()),
-                "kind": "divingfish",
+                "kind": "lxns",
                 "state": "running",
                 "stage": "fetching",
-                "message": "正在读取水鱼成绩",
+                "message": "正在读取落雪成绩",
                 "error": None,
                 "result": None,
             }
@@ -135,7 +135,7 @@ class ScoreSync:
             )
         except ValueError as exc:
             message = (
-                str(exc) if str(exc).startswith("水鱼") else "水鱼成绩格式异常，本地记录已保留。"
+                str(exc) if str(exc).startswith("落雪") else "落雪成绩格式异常，本地记录已保留。"
             )
             self._fail(ScoreSyncError(502, "invalid_scores", message))
         except Exception:

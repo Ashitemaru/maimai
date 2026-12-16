@@ -18,12 +18,13 @@ SOURCE_NAMES = {
 }
 
 
-def import_legacy(conn, import_dir, catalog, waterfish_map, normalized):
-    # The source title disambiguates Link (131) from Link(CoF) (383).
+LEGACY_TITLE_BY_SONG_ID = {383: "Link(CoF)"}
+
+
+def import_legacy(conn, import_dir, catalog, normalized):
     index = {}
     for c in getattr(catalog, "source_charts", catalog).values():
-        source_title = waterfish_map.get(str(c["divingfish_id"]), {}).get("source_title")
-        name = source_title if source_title is not None else c["title"]
+        name = LEGACY_TITLE_BY_SONG_ID.get(c["id"], c["title"])
         index.setdefault((normalized(name), c["type"], c["difficulty_index"]), []).append(c)
     sources, records = {}, []
     for group, filename in SOURCE_NAMES.items():

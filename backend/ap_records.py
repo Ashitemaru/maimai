@@ -42,7 +42,9 @@ def initialize_records(conn):
         CREATE TABLE IF NOT EXISTS venues(
           name TEXT PRIMARY KEY, created_at TEXT NOT NULL, last_used_at TEXT NOT NULL);
     """)
-    conn.execute("UPDATE ap_pending SET reason='等待水鱼核准' WHERE reason='等待华立核准'")
+    conn.execute(
+        "UPDATE ap_pending SET reason='等待落雪核准' WHERE reason IN ('等待华立核准', '等待水鱼核准')"
+    )
 
 
 def pending_record(row):
@@ -69,12 +71,16 @@ def validate_score(record, *, ordinary):
     """Validate before starting a transaction; unknown/宴 rows remain auditable."""
     if not isinstance(record, dict):
         raise ValueError("invalid record")
-    song_id, difficulty = record["song_id"], record["level_index"]
-    if isinstance(song_id, bool) or not str(song_id).isdigit() or int(song_id) <= 0:
+    song_id, difficulty = record["id"], record["level_index"]
+    if isinstance(song_id, bool) or not isinstance(song_id, int) or song_id <= 0:
         raise ValueError("invalid song id")
+    chart_type = record.get("type")
+    if chart_type not in ("standard", "dx", "utage"):
+        raise ValueError("invalid chart type")
     if type(difficulty) is not int or not 0 <= difficulty <= 5:
         raise ValueError("invalid difficulty")
-    fc = record.get("fc", "")
+    fc = record.get("fc")
+    fc = "" if fc is None else fc
     if not isinstance(fc, str) or fc.lower() not in ("", "fc", "fcp", "ap", "app"):
         raise ValueError("unknown fc")
     achievement = record.get("achievements")
@@ -85,12 +91,12 @@ def validate_score(record, *, ordinary):
         # 宴 charts can exceed 101%; do not apply the ordinary-chart ceiling to them.
         if not math.isfinite(achievement) or not 0 <= achievement <= (101 if ordinary else 1000):
             raise ValueError("invalid achievement")
-    dx_score = record.get("dxScore")
+    dx_score = record.get("dx_score")
     if dx_score is not None and (
         isinstance(dx_score, bool) or not isinstance(dx_score, int) or dx_score < 0
     ):
         raise ValueError("invalid DX score")
-    ra = record.get("ra")
+    ra = record.get("dx_rating")
     if ra is not None and (
         isinstance(ra, bool) or not isinstance(ra, int | float) or not math.isfinite(ra) or ra < 0
     ):
@@ -206,7 +212,7 @@ class APRecords:
                     "INSERT INTO ap_pending VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(chart_key) "
                     "DO UPDATE SET venue=excluded.venue,updated_at=excluded.updated_at,"
                     "revision=excluded.revision,reason=excluded.reason,chart_json=excluded.chart_json",
-                    (key, claim_id, venue, created_at, at, revision, "等待水鱼核准", chart_json),
+                    (key, claim_id, venue, created_at, at, revision, "等待落雪核准", chart_json),
                 )
                 conn.execute(
                     "INSERT INTO ap_record_requests VALUES(?,?,?)",
@@ -314,56 +320,68 @@ class APRecords:
         }
 
     def import_provider(self, payload, eligible_records=None):
-        if not isinstance(payload, dict) or not isinstance(payload.get("records"), list):
-            raise ValueError("水鱼返回的数据不含完整 records 列表。")
+        if (
+            not isinstance(payload, dict)
+            or payload.get("success") is False
+            or not isinstance(payload.get("data"), list)
+        ):
+            raise ValueError("落雪返回的数据不含完整成绩列表。")
         if eligible_records is None:
             eligible_records = self.pending_snapshot()
-        catalog, waterfish_map = self._catalog_snapshot
+        catalog = self._catalog_snapshot
         known = getattr(catalog, "source_charts", catalog)
         at, sync_id = now(), str(uuid4())
         incoming, details, unmatched, seen = [], [], [], set()
+        records = payload["data"]
         try:
-            for record in payload["records"]:
-                ext = waterfish_map.get(str(record["song_id"]))
-                key = f"{ext['song_id']}:{record['level_index']}" if ext else None
+            for record in records:
+                if not isinstance(record, dict):
+                    raise ValueError("invalid record")
+                chart_type = record.get("type")
+                raw_id = record["id"]
+                level_index = record["level_index"]
+                canonical_id = (
+                    raw_id + 10000
+                    if chart_type == "dx"
+                    else raw_id
+                    if chart_type == "standard"
+                    else None
+                )
+                key = f"{canonical_id}:{level_index}" if canonical_id is not None else None
                 ordinary = key in known
                 achievement, fc, raw = validate_score(record, ordinary=ordinary)
-                source_key = f"{int(record['song_id'])}:{record['level_index']}"
+                source_key = f"{chart_type}:{raw_id}:{level_index}"
                 if source_key in seen:
                     raise ValueError("duplicate record")
                 seen.add(source_key)
                 if not ordinary:
                     unmatched.append((source_key, sync_id, raw))
                     continue
-                if record.get("type") and record["type"].upper() != (
-                    "DX" if ext["type"] == "dx" else "SD"
-                ):
-                    raise ValueError("chart type disagrees with song id")
                 incoming.append((key, achievement, fc, at, raw))
                 details.append(
                     (
                         key,
                         sync_id,
-                        record.get("fs"),
-                        record.get("dxScore"),
-                        record.get("rate"),
-                        record.get("ra"),
+                        record.get("fs") or None,
+                        record.get("dx_score"),
+                        record.get("rate") or None,
+                        record.get("dx_rating"),
                     )
                 )
             if len({row[0] for row in incoming}) != len(incoming):
                 raise ValueError("duplicate mapped chart")
-            raw_records = json.dumps(payload["records"], ensure_ascii=False, allow_nan=False)
+            raw_records = json.dumps(records, ensure_ascii=False, allow_nan=False)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
-            raise ValueError("水鱼成绩格式异常，未修改本地记录。") from exc
+            raise ValueError("落雪成绩格式异常，未修改本地记录。") from exc
         receipt = {
             "ok": True,
-            "records": len(payload["records"]),
+            "records": len(records),
             "matched": len(incoming),
             "unmatched": len(unmatched),
             "synced_at": at,
             "sync_id": sync_id,
             "confirmed": 0,
-            "source": "divingfish",
+            "source": "lxns",
         }
         scores = {row[0]: row for row in incoming}
         with self.db() as conn:
@@ -416,7 +434,7 @@ class APRecords:
                                     "venue": row["venue"],
                                     "sync_id": sync_id,
                                     "revision": revision,
-                                    "source": "divingfish",
+                                    "source": "lxns",
                                 },
                                 ensure_ascii=False,
                             ),
@@ -427,9 +445,9 @@ class APRecords:
                     reason = (
                         "谱面尚未匹配"
                         if key not in catalog
-                        else "水鱼暂未显示 AP"
+                        else "落雪暂未显示 AP"
                         if score
-                        else "水鱼暂无这张成绩"
+                        else "落雪暂无这张成绩"
                     )
                     conn.execute("UPDATE ap_pending SET reason=? WHERE chart_key=?", (reason, key))
             receipt["pending"] = conn.execute("SELECT COUNT(*) FROM ap_pending").fetchone()[0]
@@ -451,7 +469,7 @@ class APRecords:
             )
             conn.execute(
                 "INSERT INTO metadata VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                ("last_divingfish_sync", receipt_json),
+                ("last_lxns_sync", receipt_json),
             )
             conn.execute(
                 "INSERT INTO events(kind,created_at,data_json) VALUES(?,?,?)",

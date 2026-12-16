@@ -117,7 +117,6 @@ CHART_FIELDS = (
     "difficulty_name",
     "level",
     "constant",
-    "divingfish_id",
     "jacket_url",
     "jp_release_version",
     "jp_release_version_candidate",
@@ -184,20 +183,16 @@ class Store(APRecords):
 
     @property
     def catalog(self):
-        return self._catalog_snapshot[0]
-
-    @property
-    def waterfish_map(self):
-        return self._catalog_snapshot[1]
+        return self._catalog_snapshot
 
     def catalog_directory(self):
         current = self.catalog_root / "current"
         return current.resolve() if current.exists() else self.catalog_root
 
-    def install_catalog(self, loaded_tuple):
-        # Publish both indexes together; readers retain their existing snapshot.
+    def install_catalog(self, loaded):
+        # Publish the catalog index atomically; readers retain their existing snapshot.
         with self._revision_lock:
-            self._catalog_snapshot = tuple(loaded_tuple)
+            self._catalog_snapshot = loaded
             self._catalog_revision += 1
 
     def reload_catalog(self):
@@ -259,7 +254,7 @@ class Store(APRecords):
             conn.close()
 
     def _load_chart_catalog(self, conn, directory, versions_cn):
-        source_charts, mapping = self._source_chart_index(directory)
+        source_charts = self._source_chart_index(directory)
         charts = ChartIndex(source_charts=source_charts, versions_cn=versions_cn)
         for row in conn.execute("SELECT data_json FROM charts WHERE type!='utage'"):
             value = json.loads(row[0])
@@ -280,19 +275,7 @@ class Store(APRecords):
             )
             charts[value["chart_key"]] = value
             source_charts.setdefault(value["chart_key"], value)
-            for external in value.get("external_ids", []):
-                if external.get("namespace") == "divingfish":
-                    mapping[str(external["id"])] = {
-                        "song_id": chart_id,
-                        "type": value["type"],
-                        "source_title": external.get("source_title", value["title"]),
-                    }
-            if value.get("divingfish_id"):
-                mapping.setdefault(
-                    str(value["divingfish_id"]),
-                    {"song_id": chart_id, "type": value["type"], "source_title": value["title"]},
-                )
-        return charts, mapping
+        return charts
 
     def _source_chart_index(self, directory):
         """Keep score attachments for pending charts outside the published index."""
@@ -300,31 +283,15 @@ class Store(APRecords):
         if not path.exists():
             path = directory / "raw/lxns_songs.json"
         if not path.exists():
-            return {}, {}
+            return {}
         songs = json.loads(path.read_text())["songs"]
-        fish_path = directory / "raw/divingfish_music_data.json"
-        fish = json.loads(fish_path.read_text()) if fish_path.exists() else []
-        by_id = {}
-        for item in fish:
-            by_id.setdefault(str(item["id"]), []).append(item)
-        source_charts, mapping = {}, {}
+        source_charts = {}
         names = {0: "BASIC", 1: "ADVANCED", 2: "EXPERT", 3: "MASTER", 4: "Re:MASTER"}
         for song in songs:
             for kind, entries in song["difficulties"].items():
                 if kind == "utage":
                     continue
                 chart_id = int(song["id"]) + (10000 if kind == "dx" else 0)
-                candidates = [
-                    item
-                    for item in by_id.get(str(chart_id), [])
-                    if item.get("type") == ("DX" if kind == "dx" else "SD")
-                ]
-                source_title = candidates[0]["title"] if len(candidates) == 1 else song["title"]
-                mapping[str(chart_id)] = {
-                    "song_id": chart_id,
-                    "type": kind,
-                    "source_title": source_title,
-                }
                 for entry in entries:
                     difficulty = int(entry["difficulty"])
                     key = f"{chart_id}:{difficulty}"
@@ -341,9 +308,8 @@ class Store(APRecords):
                         "artist": song["artist"],
                         "level": entry["level"],
                         "constant": entry["level_value"],
-                        "divingfish_id": str(chart_id),
                     }
-        return source_charts, mapping
+        return source_charts
 
     def _initialize(self):
         with self.db() as conn:
@@ -374,8 +340,7 @@ class Store(APRecords):
         self.db_path.chmod(0o600)
 
     def _import(self, conn):
-        catalog, waterfish_map = self._catalog_snapshot
-        import_legacy(conn, self.import_dir, catalog, waterfish_map, normalized)
+        import_legacy(conn, self.import_dir, self._catalog_snapshot, normalized)
 
     def meta(self, name):
         with self.db() as conn:
@@ -492,7 +457,7 @@ class Store(APRecords):
                     "provider_achievement": remote["achievement"] if remote else None,
                     "provider_fc": remote["fc"] if remote else None,
                     "provider_synced_at": remote["synced_at"] if remote else None,
-                    "provider_source": "divingfish" if remote else None,
+                    "provider_source": "lxns" if remote else None,
                     "provider_fs": details["fs"] if details else None,
                     "provider_dx_score": details["dx_score"] if details else None,
                     "provider_rate": details["rate"] if details else None,
@@ -522,14 +487,14 @@ class Store(APRecords):
         return self._charts().by_key.get(key)
 
     def token(self):
-        token = os.environ.get("DIVINGFISH_IMPORT_TOKEN", "").strip()
+        token = os.environ.get("LXNS_USER_TOKEN", "").strip()
         if token:
             return token, "environment"
         with self._token_lock:
             if self.secret_path.exists():
                 try:
                     value = json.loads(self.secret_path.read_text())
-                    token = value.get("divingfish_import_token", "")
+                    token = value.get("lxns_user_token", "")
                     if not isinstance(token, str):
                         raise ValueError("invalid stored credential")
                 except (OSError, ValueError, AttributeError):
@@ -544,7 +509,7 @@ class Store(APRecords):
             temp = Path(name)
             try:
                 with os.fdopen(fd, "w") as handle:
-                    json.dump({"divingfish_import_token": token.strip()}, handle)
+                    json.dump({"lxns_user_token": token.strip()}, handle)
                     handle.flush()
                     os.fsync(handle.fileno())
                 temp.replace(self.secret_path)

@@ -25,7 +25,7 @@ export function ScoreSyncPanel({
       active.current = false;
     };
   }, []);
-  const lastSync = state?.divingfish.last_sync;
+  const lastSync = state?.lxns.last_sync;
   const job = state?.job;
 
   async function saveToken(event: FormEvent) {
@@ -55,8 +55,8 @@ export function ScoreSyncPanel({
   }
   return (
     <div className="score-sync-panels">
-      <section className="settings-panel" aria-labelledby="divingfish-sync-title">
-        <h2 id="divingfish-sync-title">同步水鱼成绩</h2>
+      <section className="settings-panel" aria-labelledby="lxns-sync-title">
+        <h2 id="lxns-sync-title">同步落雪成绩</h2>
         {loadError && (
           <button className="btn" onClick={() => void control.reload()}>
             重试
@@ -66,10 +66,10 @@ export function ScoreSyncPanel({
         <div className="form-actions">
           <button
             className="btn primary"
-            disabled={busy || savingToken || !state?.divingfish.configured}
+            disabled={busy || savingToken || !state?.lxns.configured}
             onClick={() => void control.start()}
           >
-            {busy ? '正在同步…' : '从水鱼同步'}
+            {busy ? '正在同步…' : '从落雪同步'}
           </button>
         </div>
         {job?.state === 'running' && (
@@ -97,7 +97,7 @@ export function ScoreSyncPanel({
         <form className="score-token-form" onSubmit={saveToken}>
           <div className="field">
             <label htmlFor="import-token">
-              Import-Token{settings?.configured ? ' · 已保存' : ''}
+              个人 API 密钥{settings?.configured ? ' · 已保存' : ''}
             </label>
             <input
               id="import-token"
@@ -106,12 +106,14 @@ export function ScoreSyncPanel({
               autoCapitalize="none"
               value={token}
               onChange={(event) => setToken(event.target.value)}
-              placeholder={settings?.configured ? '输入新 Token 以替换' : '水鱼个人资料中的 Token'}
+              placeholder={
+                settings?.configured ? '输入新密钥以替换' : '落雪「账号详情」中的个人 API 密钥'
+              }
             />
           </div>
           <div className="form-actions">
             <button className="btn" disabled={savingToken || busy || !token.trim()}>
-              {savingToken ? '保存中…' : '保存 Token'}
+              {savingToken ? '保存中…' : '保存密钥'}
             </button>
             {settings?.configured && (
               <button
@@ -120,16 +122,16 @@ export function ScoreSyncPanel({
                 disabled={savingToken || busy}
                 onClick={() => void removeToken()}
               >
-                移除 Token
+                移除密钥
               </button>
             )}
             <a
-              href="https://maimai.diving-fish.com/"
+              href="https://maimai.lxns.net/"
               target="_blank"
               rel="noopener noreferrer"
               className="btn quiet"
             >
-              打开水鱼 ↗
+              打开落雪 ↗
             </a>
           </div>
         </form>

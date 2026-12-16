@@ -98,7 +98,7 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
     const sequence = ++refreshSequence.current;
     const request = Promise.all([
       api<{ items: Venue[] }>('/venues'),
-      api<Settings>('/settings/divingfish'),
+      api<Settings>('/settings/lxns'),
       api<APRecords>('/ap-records'),
     ]).then(([nextVenues, nextSettings, nextRecords]) => {
       if (sequence !== refreshSequence.current) return;
@@ -189,12 +189,12 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
     return () => controller.abort();
   }, [catalogRevision, coverChartKey, notify]);
   async function saveToken(token: string) {
-    const result = await api<Settings>('/settings/divingfish', {
+    const result = await api<Settings>('/settings/lxns', {
       method: 'PUT',
       body: JSON.stringify({ token }),
     });
     setSettings(result);
-    notify(token ? '已保存水鱼 Token' : '已移除水鱼 Token');
+    notify(token ? '已保存落雪个人 API 密钥' : '已移除落雪个人 API 密钥');
   }
   async function savePreferences(value: Preferences) {
     const saved = await api<Preferences>('/settings/preferences', {

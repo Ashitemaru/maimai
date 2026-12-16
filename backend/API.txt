@@ -118,17 +118,17 @@ GET /api/venues/search?q=&city= -> {items,provider,attribution,attribution_url}
   one per second. HTTP timeouts and safe error messages keep
   provider errors separate from direct map selection. Display attribution.
   All venue map/location APIs require the existing session and use no-store.
-GET /api/settings/divingfish -> {configured,source:"environment"|"local"|null,sync}
-PUT /api/settings/divingfish {token:"Import-Token"} -> same public settings.
+GET /api/settings/lxns -> {configured,source:"environment"|"local"|null,sync}
+PUT /api/settings/lxns {token:"X-User-Token"} -> same public settings.
   Empty token clears local saved token. Token is never returned or logged.
-GET /api/sync/status -> {job,divingfish}
-  divingfish={configured,last_sync}. last_sync is the latest successful receipt or null.
-  job=null or {id,kind:"divingfish",state,stage,message,error,result}; state is
+GET /api/sync/status -> {job,lxns}
+  lxns={configured,last_sync}. last_sync is the latest successful receipt or null.
+  job=null or {id,kind:"lxns",state,stage,message,error,result}; state is
   running, succeeded or failed; stage is fetching, validating, completed or failed.
   error is null or {code,message}. No token is exposed.
-POST /api/sync/divingfish (no body) -> HTTP 202, job object
-  Manual only; there is no scheduled pull. Requires a saved Import-Token (409 no_token).
-  Reads the complete /player/records with the Import-Token header, 30 s timeout,
+POST /api/sync/lxns (no body) -> HTTP 202, job object
+  Manual only; there is no scheduled pull. Requires a saved X-User-Token (409 no_token).
+  Reads /api/v0/user/maimai/player/scores with X-User-Token header, 30 s timeout,
   no redirects. The eligible pending IDs/revisions are captured at job start. Only
   unchanged claims whose latest complete response has fc=ap/app promote their venues.
   An AP without a claim still counts as AP and reports venue_pending when a venue is
@@ -136,17 +136,17 @@ POST /api/sync/divingfish (no body) -> HTTP 202, job object
   Scores, evidence, venue confirmations and receipt commit together; a malformed or
   failed response leaves all personal data untouched. Changing the token during the
   request discards the response (token_changed).
-  Receipt={ok,source:"divingfish",records,matched,unmatched,synced_at,sync_id,confirmed,
+  Receipt={ok,source:"lxns",records,matched,unmatched,synced_at,sync_id,confirmed,
   pending,conflicts,venue_pending}.
   Only one sync job runs at a time (busy -> 409); starts have a short cooldown (429).
   The UI polls status.
 Chart fields:
 id, difficulty, chart_key (id:difficulty), lxns_song_id, song_id (alias of id),
 title, display_title, artist, type, difficulty_index (alias of difficulty),
-difficulty_name, level, constant, divingfish_id, jacket_url, thumbnail_url,
+difficulty_name, level, constant, jacket_url, thumbnail_url,
 jp_release_version, jp_release_version_candidate, release_status,
 cn_version, group(low/high/catalog), in_original_table, requires_venue, legacy_complete,
-legacy_venue, venue, provider_achievement, provider_fc, provider_synced_at, provider_source(divingfish/null),
+legacy_venue, venue, provider_achievement, provider_fc, provider_synced_at, provider_source(lxns/null),
 provider_fs, provider_dx_score, provider_rate, provider_ra,
 pending_record(null or {id,venue,created_at,updated_at,revision,reason}),
 record_revision, venue_pending, ap_confirmed_at, venue_confirmed_at,
@@ -189,7 +189,7 @@ Catalog base: data/catalog. If data/catalog/current exists, its resolved directo
 provides catalog.sqlite, catalog.json and preferred jackets. Store.load_catalog(path)
 preloads both read-only indexes without publishing them; install_catalog(tuple)
 publishes them together. reload_catalog() follows current. Personal data stays separate.
-Environment overrides: MAIMAI_RUNTIME_DIR, DIVINGFISH_IMPORT_TOKEN.
+Environment overrides: MAIMAI_RUNTIME_DIR, LXNS_USER_TOKEN.
 Tests use isolated temp DBs and mocked provider responses, never personal remote records.
 Import source path defaults ~/Downloads; override MAIMAI_IMPORT_DIR before first startup.
 The backend binds loopback behind the authenticated HTTPS deployment; see deploy/README.md.
@@ -216,7 +216,7 @@ POST /api/catalog/records/decisions/batch -> CatalogUpdateState (202)
   A failure in the last chart never saves the earlier charts or starts a rebuild.
   Version/date stay paired. Server resolves values/evidence from submitted option IDs.
   Selected values persist through source changes/rebuilds until explicit revoke; a
-  level/constant/bpm/notes choice is ignored while LXNS and Diving-Fish agree on another value.
+  level/constant/bpm/notes choice is ignored when LXNS agrees on another value.
   Failed publication keeps prior snapshot and saved decisions; decisions_pending=true.
 GET /api/catalog/records/decisions -> {revision,decision_revision,decisions_pending,records}
   Independent saved manual choices, grouped by chart; includes missing-source records.

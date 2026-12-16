@@ -60,7 +60,7 @@ const field = (key, label, a, b) => ({
   required: true,
   options: [
     { option_id: `${key}-lxns`, source: 'lxns', value: a },
-    { option_id: `${key}-divingfish`, source: 'divingfish', value: b },
+    { option_id: `${key}-arcade`, source: 'arcade_songs', value: b },
   ],
 });
 
@@ -83,7 +83,7 @@ function dataset() {
       chart(15, 4, 'Golf Groove', 13.0, { cn_version: '23000', ...ap('【北京】测试机厅') }),
     ],
     preferences: { default_constant_min: 12, default_constant_max: 15 },
-    divingfish: { configured: false, last_sync: null },
+    lxns: { configured: false, last_sync: null },
     job: null,
     syncOutcome: 'succeeded',
     venues: [
@@ -241,32 +241,32 @@ function routes(s) {
     'GET /api/songs/deleted': () => ({ items: [] }),
     'GET /api/settings/preferences': () => s.preferences,
     'PUT /api/settings/preferences': ({ body }) => (s.preferences = body),
-    'GET /api/settings/divingfish': () => ({ configured: s.divingfish.configured }),
-    'PUT /api/settings/divingfish': ({ body }) => {
-      s.divingfish.configured = Boolean(body.token);
-      return { configured: s.divingfish.configured };
+    'GET /api/settings/lxns': () => ({ configured: s.lxns.configured }),
+    'PUT /api/settings/lxns': ({ body }) => {
+      s.lxns.configured = Boolean(body.token);
+      return { configured: s.lxns.configured };
     },
     'GET /api/sync/status': () => {
       // A running job finishes on its second status read.
       if (s.job?.state === 'running' && ++s.job.reads > 1) {
         s.job = { ...s.job, state: s.syncOutcome, message: '' };
-        if (s.syncOutcome === 'failed') s.job.error = { code: 'x', message: '水鱼暂时不可用' };
+        if (s.syncOutcome === 'failed') s.job.error = { code: 'x', message: '落雪暂时不可用' };
         else
-          s.divingfish.last_sync = {
+          s.lxns.last_sync = {
             matched: 15,
             confirmed: 1,
             pending: 0,
             synced_at: '2026-11-20T10:00:00+08:00',
           };
       }
-      return { job: s.job && { ...s.job, reads: undefined }, divingfish: s.divingfish };
+      return { job: s.job && { ...s.job, reads: undefined }, lxns: s.lxns };
     },
-    'POST /api/sync/divingfish': () => {
-      if (!s.divingfish.configured) return reply(400, { detail: '请先保存水鱼 Token' });
+    'POST /api/sync/lxns': () => {
+      if (!s.lxns.configured) return reply(400, { detail: '请先保存落雪个人 API 密钥' });
       s.job = {
         id: crypto.randomUUID(),
         state: 'running',
-        message: '正在读取水鱼成绩',
+        message: '正在读取落雪成绩',
         error: null,
         reads: 0,
       };

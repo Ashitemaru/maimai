@@ -20,11 +20,6 @@ from PIL import Image
 SOURCES = (
     ("lxns_songs.json", "https://maimai.lxns.net/api/v0/maimai/song/list?notes=true", True),
     ("lxns_aliases.json", "https://maimai.lxns.net/api/v0/maimai/alias/list", True),
-    (
-        "divingfish_music_data.json",
-        "https://www.diving-fish.com/api/maimaidxprober/music_data",
-        False,
-    ),
     ("arcade_songs.json", "https://dp4p6x0xfi5o9.cloudfront.net/maimai/data.json", False),
 )
 JACKET_BASE = "https://assets2.lxns.net/maimai/jacket/"
@@ -215,14 +210,6 @@ def check_source(filename, value, *, allow_empty=False):
             or not isinstance(row.get("artist", row.get("basic_info", {}).get("artist")), str)
         ):
             raise ValueError(f"{filename} has malformed song metadata")
-        if filename == "divingfish_music_data.json":
-            int(row["id"])
-            if (
-                row.get("type") not in ("SD", "DX")
-                or not isinstance(row.get("basic_info"), dict)
-                or not isinstance(row.get("ds", []), list)
-            ):
-                raise ValueError("Waterfish song shape is malformed")
     return len(value)
 
 

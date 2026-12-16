@@ -115,7 +115,6 @@ def sort_charts(items, sort: ChartSort):
 
 def filtered(
     items,
-    waterfish_map,
     *,
     q="",
     group="all",
@@ -130,7 +129,6 @@ def filtered(
     cn_version=None,
 ):
     needle = normalized(q)
-    ext = waterfish_map.get(needle)
 
     def matches(c):
         if c.get("is_deleted"):
@@ -138,9 +136,7 @@ def filtered(
         if group not in ("all", "catalog") and c["group"] != group:
             return False
         if needle:
-            numeric_match = needle == str(c["song_id"]) or needle == str(c["divingfish_id"])
-            if ext and int(needle) >= 10000:
-                numeric_match = c["song_id"] == ext["song_id"] and c["type"] == ext["type"]
+            numeric_match = needle == str(c["song_id"]) or needle == str(c.get("lxns_song_id", ""))
             if needle not in c["_search"] and not numeric_match:
                 return False
         if difficulty is not None and c["difficulty_index"] != difficulty:
@@ -200,8 +196,8 @@ def selection_summary(items, sync):
     return result
 
 
-def filter_options(charts, waterfish_map, group):
-    items = filtered(charts, waterfish_map, group=group)
+def filter_options(charts, group):
+    items = filtered(charts, group=group)
     positions = {name: index for index, name in enumerate(JP_VERSION_NAMES)}
     versions = sorted(
         {chart_version(c) for c in items},
@@ -223,11 +219,10 @@ def filter_options(charts, waterfish_map, group):
     }
 
 
-def completion_matrix(charts, waterfish_map, *, difficulty, constant_min, constant_max, cn_range):
+def completion_matrix(charts, *, difficulty, constant_min, constant_max, cn_range):
     cn_version_min, cn_version_max = cn_range
     items = filtered(
         charts,
-        waterfish_map,
         difficulty=difficulty,
         constant_min=constant_min,
         constant_max=constant_max,

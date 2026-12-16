@@ -27,8 +27,8 @@ export function useScoreSync(onChanged: () => Promise<void>, notify: (message: s
         if (job.state === 'failed') notify(job.error?.message || '同步未完成，请重试');
         else
           void onChanged().then(
-            () => notify('水鱼成绩已同步，待核记录已核对'),
-            (error) => notify('水鱼成绩已保存，页面刷新失败：' + messageOf(error)),
+            () => notify('落雪成绩已同步，待核记录已核对'),
+            (error) => notify('落雪成绩已保存，页面刷新失败：' + messageOf(error)),
           );
       }
     },
@@ -98,15 +98,15 @@ export function useScoreSync(onChanged: () => Promise<void>, notify: (message: s
       notify('同步状态尚未取得，请重试');
       return false;
     }
-    if (!current.current.divingfish.configured) {
-      notify('请先保存水鱼 Token');
+    if (!current.current.lxns.configured) {
+      notify('请先保存落雪个人 API 密钥');
       return false;
     }
     writing.current = true;
     setStarting(true);
     generation.current += 1;
     try {
-      const job = await api<ScoreSyncJob>('/sync/divingfish', { method: 'POST' });
+      const job = await api<ScoreSyncJob>('/sync/lxns', { method: 'POST' });
       observedJobs.current.add(job.id);
       if (current.current) accept({ ...current.current, job });
       await reload();

@@ -58,7 +58,7 @@ from .venue_summary import summarize_venues
 # Pydantic's default 422 echoes rejected input; never echo secrets or NaN values.
 VALIDATION_MESSAGES = {
     "/api/auth/login": "Master key 格式无效。",
-    "/api/settings/divingfish": "Token 格式无效，请检查输入。",
+    "/api/settings/lxns": "Token 格式无效，请检查输入。",
     "/api/settings/preferences": "默认定数须为 0–20 的有限数值，精确到 0.1，且下限不能高于上限。",
     "/api/venues/location": "地点信息无效，请检查名称、地址及经纬度。经纬度须同时填写或留空。",
 }
@@ -345,7 +345,7 @@ def create_app(store=None, updater=None):
         return begin_catalog_operation(updater.reapply_decisions)
 
     def charts_matching(filters):
-        return filtered(store.all_charts(), store.waterfish_map, **filters)
+        return filtered(store.all_charts(), **filters)
 
     @app.get("/api/version")
     def version():
@@ -357,7 +357,7 @@ def create_app(store=None, updater=None):
 
     @app.get("/api/chart-filters")
     def chart_filter_options(group: Literal["all", "low", "high", "catalog"] = "all"):
-        return filter_options(store.all_charts(), store.waterfish_map, group)
+        return filter_options(store.all_charts(), group)
 
     @app.get("/api/charts")
     def charts(
@@ -402,7 +402,6 @@ def create_app(store=None, updater=None):
             raise HTTPException(422, "起始国服版本不能晚于结束版本")
         return completion_matrix(
             store.all_charts(),
-            store.waterfish_map,
             difficulty=difficulty,
             constant_min=constant_min,
             constant_max=constant_max,
@@ -512,7 +511,7 @@ def create_app(store=None, updater=None):
         except PlaceSearchError as exc:
             raise HTTPException(exc.status, {"code": exc.code, "message": exc.message}) from None
 
-    @app.get("/api/settings/divingfish")
+    @app.get("/api/settings/lxns")
     def settings():
         token, source = store.token()
         return {"configured": bool(token), "source": source, "sync": store.meta("last_sync")}
@@ -525,7 +524,7 @@ def create_app(store=None, updater=None):
     def save_preferences(value: PreferencesInput):
         return store.save_preferences(value.model_dump())
 
-    @app.put("/api/settings/divingfish")
+    @app.put("/api/settings/lxns")
     def save_settings(value: TokenInput):
         store.save_token(value.token)
         return settings()
@@ -534,8 +533,8 @@ def create_app(store=None, updater=None):
     def score_sync_status():
         return score_sync.status()
 
-    @app.post("/api/sync/divingfish", status_code=202)
-    def start_divingfish_sync():
+    @app.post("/api/sync/lxns", status_code=202)
+    def start_lxns_sync():
         try:
             return score_sync.start()
         except ScoreSyncError as exc:

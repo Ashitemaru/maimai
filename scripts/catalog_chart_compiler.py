@@ -185,56 +185,9 @@ def published_baseline(catalog):
     }
 
 
-def source_lag(lxns, fish, published=None):
-    """Detect genuine one-sided version lag while tolerating deleted songs.
-
-    Songs already present in the previously published baseline that vanish from one
-    source are deletions (e.g. Diving-Fish dropping removed songs while LXNS retains
-    them), not lag. Likewise, if all shared charts already agree on constants,
-    remaining single-source songs do not indicate a version-update lag.
-    """
-    ours = {}
-    for song in lxns.get("songs", []):
-        for kind, charts in song.get("difficulties", {}).items():
-            if charts and kind in ("standard", "dx"):
-                cid = str(song["id"] + 10000 if kind == "dx" else song["id"])
-                ftype = "DX" if kind == "dx" else "SD"
-                ours[(cid, ftype)] = {
-                    c["difficulty"]: float(c["level_value"])
-                    for c in charts
-                    if c.get("level_value") is not None
-                }
-    theirs = {}
-    for row in fish or []:
-        if row.get("type") in ("SD", "DX") and int(row["id"]) < 100000:
-            ds = row.get("ds") or []
-            theirs[(str(row["id"]), row["type"])] = {
-                idx: float(val) for idx, val in enumerate(ds) if val is not None
-            }
-    published_songs = set()
-    for chart_key in published or {}:
-        cid = str(chart_key).split(":", 1)[0]
-        if cid.isdigit() and int(cid) < 100000:
-            published_songs.add((cid, "DX" if int(cid) >= 10000 else "SD"))
-    lxns_only = (set(ours) - set(theirs)) - published_songs
-    fish_only = (set(theirs) - set(ours)) - published_songs
-    if not lxns_only and not fish_only:
-        return {"lxns_only": 0, "divingfish_only": 0}
-    shared_const_diffs = 0
-    for key in set(ours) & set(theirs):
-        l_map, f_map = ours[key], theirs[key]
-        for diff in set(l_map) & set(f_map):
-            if abs(l_map[diff] - f_map[diff]) > 1e-6:
-                shared_const_diffs += 1
-    if shared_const_diffs == 0:
-        return {"lxns_only": 0, "divingfish_only": 0}
-    return {"lxns_only": len(lxns_only), "divingfish_only": len(fish_only)}
-
-
-def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None, lag=None):
+def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None):
     """Pure admission result from normalized adapters and permanent selected values."""
     published = published or {}
-    in_sync = not lag or not any(lag.values())
     mappings = chart_mappings(lxns)
     by_legacy = {m["legacy_chart_key"]: m for m in mappings["mappings"]}
     record_by_song = {r["song_id"]: r for r in legacy_review["records"]}
@@ -282,9 +235,6 @@ def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None
                 ],
                 "source_ids": {
                     "lxns": {"song_id": song["id"], "type": old["type"], "difficulty": index},
-                    "divingfish": {"id": old["divingfish_id"]}
-                    if old.get("divingfish_id")
-                    else None,
                     "legacy_chart_key": old["chart_key"],
                 },
                 "field_decisions": deepcopy(decisions[key]),
@@ -313,9 +263,7 @@ def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None
                     continue
                 options = []
                 allowed_sources = (
-                    ({"remywiki"} if index == 4 else {"arcade_songs"})
-                    if is_jp
-                    else {"lxns", "divingfish"}
+                    ({"remywiki"} if index == 4 else {"arcade_songs"}) if is_jp else {"lxns"}
                 )
                 for option in source_field["options"]:
                     if option["source"] not in allowed_sources:
@@ -332,9 +280,7 @@ def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None
                     fingerprint({"value": o["value"], "date": o.get("date")}) for o in options
                 }
                 if field in decisions[key]:
-                    agreed = len(values) == 1 and {"lxns", "divingfish"} <= {
-                        o["source"] for o in options
-                    }
+                    agreed = len(values) == 1 and {"lxns"} <= {o["source"] for o in options}
                     if agreed and options[0]["value"] != decisions[key][field]["value"]:
                         # Both sources now agree on another value: the old choice yields.
                         flat["field_decisions"].pop(field)
@@ -388,12 +334,6 @@ def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None
                 flat["jp_release_version"] is None and "jp_release_version" not in decisions[key]
             )
             previous = published.get(key)
-            if conflicts and previous and not in_sync:
-                # One source is behind this update: keep published values, nothing to review.
-                deferred = [c for c in conflicts if c["field_key"] != "jp_release_version"]
-                for conflict in deferred:
-                    flat[conflict["field_key"]] = deepcopy(previous[conflict["field_key"]])
-                conflicts = [c for c in conflicts if c not in deferred]
             if conflicts and previous:
                 # Already published: keep the previous values until sources agree or a choice.
                 for conflict in conflicts:
@@ -449,7 +389,6 @@ def compile_charts(lxns, legacy_catalog, legacy_review, document, published=None
         "total": len(mappings["mappings"]),
         "admitted": len(formal),
         "pending": sum(r["status"] == "pending" for r in review_records),
-        "source_lag": dict(lag or {"lxns_only": 0, "divingfish_only": 0}),
     }
     return {
         "charts": formal,
@@ -480,9 +419,7 @@ def _load_evidence(directory, document):
         read(directory / "remy_conflicts.json"),
         document.get("revision", 0),
     )
-    review = build_record_review(
-        lxns, read(directory / "raw/divingfish_music_data.json", []), version_review=versions
-    )
+    review = build_record_review(lxns, version_review=versions)
     return lxns, versions, review
 
 
@@ -496,9 +433,6 @@ def _base_legacy_catalog(directory, lxns, versions):
         row["song_id"]: row
         for row in read(directory / "jacket_manifest.json", {"jackets": []})["jackets"]
     }
-    fish = defaultdict(list)
-    for row in read(directory / "raw/divingfish_music_data.json", []):
-        fish[(str(row["id"]), row["type"])].append(row)
     result = []
     for raw in lxns["songs"]:
         song = {k: deepcopy(v) for k, v in raw.items() if k != "difficulties"}
@@ -517,24 +451,6 @@ def _base_legacy_catalog(directory, lxns, versions):
         song.setdefault("rights", None)
         song.setdefault("map", None)
         for kind, charts in raw["difficulties"].items():
-            external_id = str(canonical_id(sid, kind))
-            matching = fish[(external_id, "SD" if kind == "standard" else "DX")]
-            ext = matching[0] if len(matching) == 1 else None
-            rule = {
-                "standard": "same_id_standard",
-                "dx": "lxns_id_plus_10000",
-                "utage": "same_id_utage_no_offset",
-            }[kind]
-            if ext and charts:
-                song["external_ids"].append(
-                    {
-                        "namespace": "divingfish",
-                        "id": external_id,
-                        "type": kind,
-                        "mapping_rule": rule,
-                        "source_title": ext["title"],
-                    }
-                )
             for chart in charts:
                 index = chart["difficulty"]
                 old_key = f"{sid}:{kind}:{index}"
@@ -552,8 +468,6 @@ def _base_legacy_catalog(directory, lxns, versions):
                         else chart["level_value"],
                         "constant_source": "lxns_current_cn",
                         "api_version": chart["version"],
-                        "divingfish_id": external_id if ext else None,
-                        "id_mapping_rule": rule if ext else None,
                         **deepcopy(versions["objects"].get(release_key, empty_release())),
                     }
                 )
@@ -571,11 +485,6 @@ def calculate(directory, document=None):
         review,
         document,
         published,
-        source_lag(
-            read(Path(directory) / "raw/lxns_songs.json", {"songs": []}),
-            read(Path(directory) / "raw/divingfish_music_data.json", []),
-            published=published,
-        ),
     )
     return {**result, "lxns": lxns, "versions": versions, "document": document}
 

@@ -97,15 +97,12 @@ function reconcileDrafts(drafts: Record<string, Draft>, records: ChartRecord[]) 
 const normalized = (value: string) => value.normalize('NFKC').toLocaleLowerCase();
 const sourceKey = (source: string) =>
   ({
-    divingfish: 'diving_fish',
-    waterfish: 'diving_fish',
     arcade: 'arcade_songs',
     remy: 'remywiki',
   })[source] || source;
 const sourceName = (source: string) =>
   ({
     lxns: '落雪',
-    diving_fish: '水鱼',
     arcade_songs: '日服曲库',
     remywiki: 'Remy',
     manual: '人工记录',
@@ -210,7 +207,7 @@ function PendingEntry({
       record.fields.flatMap((field) => field.options.map((option) => sourceKey(option.source))),
     ),
   ].sort((a, b) => {
-    const order = ['lxns', 'diving_fish', 'arcade_songs', 'remywiki'];
+    const order = ['lxns', 'arcade_songs', 'remywiki'];
     return (
       (order.includes(a) ? order.indexOf(a) : 99) - (order.includes(b) ? order.indexOf(b) : 99)
     );

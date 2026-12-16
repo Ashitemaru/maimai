@@ -53,7 +53,7 @@ class AuthenticationTests(unittest.TestCase):
             self.assertEqual(self.client.get(path).status_code, 200, path)
         for path in ("/api/summary", "/cover-assets/private.png", "/api/ready", "/openapi.json"):
             self.assertEqual(self.client.get(path).status_code, 401, path)
-        put = self.client.put("/api/settings/divingfish", json={"token": "x"})
+        put = self.client.put("/api/settings/lxns", json={"token": "x"})
         self.assertEqual(put.status_code, 401)
         self.assertFalse(self.client.get("/api/auth/session").json()["authenticated"])
 

@@ -100,7 +100,7 @@ def write_catalog(directory):
         )
         artists = {sid: artist for sid, _, artist in songs}
         titles = {sid: title for sid, title, _ in songs}
-        for sid, kind, difficulty, constant, external_title in charts:
+        for sid, kind, difficulty, constant, _external_title in charts:
             chart_id = sid + (10000 if kind == "dx" else 0)
             chart = {
                 "id": chart_id,
@@ -112,7 +112,6 @@ def write_catalog(directory):
                 "difficulty_name": DIFFICULTY_NAMES[difficulty],
                 "level": str(int(constant)) + ("+" if constant % 1 >= 0.6 else ""),
                 "constant": constant,
-                "divingfish_id": str(chart_id),
                 "cn_version": 20000,
                 "api_version": 20000,
                 "jp_release_version": "PiNK",
@@ -120,9 +119,7 @@ def write_catalog(directory):
                 "admission_status": "admitted",
                 "jacket_path": f"jackets/{sid}.png",
                 "aliases": aliases.get(sid, []),
-                "external_ids": [
-                    {"namespace": "divingfish", "id": str(chart_id), "source_title": external_title}
-                ],
+                "external_ids": [{"namespace": "lxns", "id": str(sid), "type": None}],
             }
             conn.execute(
                 "INSERT INTO charts VALUES (?,?,?,?)",
@@ -161,7 +158,7 @@ def write_imports(directory):
     return directory
 
 
-# Raw source records for the catalog pipeline (落雪 / 水鱼 / arcade-songs).
+# Raw source records for the catalog pipeline (落雪 / arcade-songs).
 
 
 def song(sid=1, constant=13.0, remaster=False):
@@ -187,20 +184,6 @@ def song(sid=1, constant=13.0, remaster=False):
 
 def document(songs):
     return {"songs": songs, "versions": [{"version": 10000, "title": "maimai"}], "genres": []}
-
-
-def fish(sid=1, constant=13.0, level="13", sheets=4, charter="Designer", notes=None, **info):
-    """A 水鱼 SD song whose MASTER (and Re:MASTER with sheets=5) carry ``constant``."""
-    title = info.pop("title", f"Song {sid}")
-    return {
-        "id": str(sid),
-        "title": title,
-        "type": "SD",
-        "ds": [1, 2, 3, constant, constant][:sheets],
-        "level": ["1", "2", "3", level, level][:sheets],
-        "basic_info": {"title": title, "artist": "Artist", "bpm": 120.0, **info},
-        "charts": [{"notes": notes or [1, 0, 0, 0], "charter": charter}] * sheets,
-    }
 
 
 def arcade(title="Song", artist="Artist", version="ORANGE", external_id="external", kind="std"):
@@ -253,7 +236,6 @@ class PipelineCase(unittest.TestCase):
         sources = {
             "lxns_songs.json": self.old,
             "lxns_aliases.json": {"aliases": []},
-            "divingfish_music_data.json": [],
             "arcade_songs.json": {"songs": []},
         }
         receipts = []
@@ -301,22 +283,19 @@ class PipelineCase(unittest.TestCase):
     def charts(self):
         return {chart["chart_key"]: chart for chart in self.read("catalog.json")["charts"]}
 
-    def update_sources(self, lxns, divingfish):
-        """Fetch and compile new sources; return published charts and review rows."""
+    def update_sources(self, lxns):
+        """Fetch and compile new LXNS sources; return published charts and review rows."""
         self.responses["lxns_songs.json"] = document(lxns)
-        self.responses["divingfish_music_data.json"] = divingfish
         self.prepare()
         self.compile()
         review = self.read("catalog_record_review.json")["records"]
         return self.charts(), {(r["id"], r["difficulty"]): r for r in review}
 
-    def with_comparable_sources(self):
-        """水鱼 disagrees with 落雪 on Song 1's artist, constant and level."""
-        self.responses["arcade_songs.json"] = arcade(title="Song 1")
-        self.responses["divingfish_music_data.json"] = [
-            fish(1, 14.4, level="14", charter="-", artist="Other Artist", genre="舞萌"),
-            fish(2, 13.0, sheets=5),
-        ]
+    def with_conflicting_jp_versions(self):
+        """arcade-songs returns two conflicting JP versions for Song 1."""
+        first = arcade(title="Song 1", version="MURASAKi PLUS", external_id="a")["songs"][0]
+        second = arcade(title="Song 1", version="MiLK", external_id="b")["songs"][0]
+        self.responses["arcade_songs.json"] = {"songs": [first, second]}
         self.prepare()
         build(self.stage)
 
@@ -328,7 +307,7 @@ class PipelineCase(unittest.TestCase):
         return next(r for r in rows if (r["id"], r["difficulty"]) == (ident, difficulty))
 
     def choose(self, ident=1, difficulty=3, **values):
-        """Choose every pending field: the option with ``values[field]``, else 水鱼's, else the first."""
+        """Choose every pending field: the option with ``values[field]``, else the first."""
         review = self.review()
         selected = []
         for field in self.record(ident, difficulty)["fields"]:
@@ -336,7 +315,7 @@ class PipelineCase(unittest.TestCase):
             if field["field_key"] in values:
                 option = next(o for o in options if o["value"] == values[field["field_key"]])
             else:
-                option = next((o for o in options if o["source"] == "divingfish"), options[0])
+                option = options[0]
             selected.append({"field_key": field["field_key"], "option_id": option["option_id"]})
         return validate_chart_decisions(review, ident, difficulty, selected)
 

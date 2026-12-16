@@ -34,7 +34,7 @@ os.environ["MAIMAI_CATALOG_DIR"] = str(ROOT / "data/catalog")
 os.environ["MAIMAI_ASSETS_DIR"] = str(ROOT / "data/assets")
 os.environ["MAIMAI_FRONTEND_DIR"] = str(ROOT / "frontend/dist")
 os.environ["MAIMAI_ENV"] = "test"
-os.environ["DIVINGFISH_IMPORT_TOKEN"] = ""
+os.environ["LXNS_USER_TOKEN"] = ""
 
 _store = importlib.import_module("backend.store")
 _store.ROOT = ROOT
@@ -148,7 +148,7 @@ TINY_CHART = {
     "level": "13",
     "aliases": ["Nickname"],
     "jacket_path": "jackets/1.png",
-    "external_ids": [{"namespace": "divingfish", "id": "10001", "type": "dx"}],
+    "external_ids": [{"namespace": "lxns", "id": "1", "type": None}],
     "release_status": "resolved",
     "jp_release_version": "UNiVERSE",
     "admission_status": "admitted",
@@ -208,17 +208,19 @@ class TinyStoreCase(unittest.TestCase):
 
     def score(self, fc="ap", **overrides):
         return {
-            "song_id": 10001,
+            "id": 1,
             "level_index": 3,
-            "type": "DX",
+            "type": "dx",
             "fc": fc,
             "achievements": 100.9622,
-            "dxScore": 1234,
+            "dx_score": 1234,
             "fs": "fsp",
             "rate": "sssp",
-            "ra": 299,
+            "dx_rating": 299,
             **overrides,
         }
 
     def sync(self, fc="ap", **overrides):
-        return self.store.import_provider({"records": [self.score(fc, **overrides)]})
+        return self.store.import_provider(
+            {"success": True, "code": 200, "data": [self.score(fc, **overrides)]}
+        )
