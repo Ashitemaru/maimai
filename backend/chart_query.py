@@ -49,7 +49,9 @@ def chart_filters(
     group: Literal["all", "low", "high", "catalog"] = "all",
     difficulty: int | None = Query(default=None, ge=0, le=4),
     type: Literal["standard", "dx"] | None = None,
-    status: Literal["all", "complete", "incomplete", "ap", "legacy", "conflict"] = "all",
+    status: Literal[
+        "all", "complete", "incomplete", "ap", "legacy", "conflict", "venue_pending"
+    ] = "all",
     constant_min: float | None = None,
     constant_max: float | None = None,
     level: str | None = None,
@@ -162,6 +164,7 @@ def filtered(
             "ap": c["is_ap"],
             "legacy": c["status"] == "legacy",
             "conflict": c["conflict"],
+            "venue_pending": c["venue_pending"],
         }[status]
 
     return [c for c in items if matches(c)]

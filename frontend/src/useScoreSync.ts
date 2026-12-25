@@ -25,11 +25,17 @@ export function useScoreSync(onChanged: () => Promise<void>, notify: (message: s
       else if (observedJobs.current.has(job.id) && !completedJobs.current.has(job.id)) {
         completedJobs.current.add(job.id);
         if (job.state === 'failed') notify(job.error?.message || '同步未完成，请重试');
-        else
+        else {
+          const venuePending = job.result?.venue_pending ?? next.lxns.last_sync?.venue_pending ?? 0;
+          const successMessage =
+            venuePending > 0
+              ? `落雪成绩已同步，有 ${venuePending} 首已 AP 谱面待补机厅`
+              : '落雪成绩已同步，待核记录已核对';
           void onChanged().then(
-            () => notify('落雪成绩已同步，待核记录已核对'),
+            () => notify(successMessage),
             (error) => notify('落雪成绩已保存，页面刷新失败：' + messageOf(error)),
           );
+        }
       }
     },
     [onChanged, notify],

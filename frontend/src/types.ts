@@ -65,6 +65,7 @@ export interface SyncResult {
   synced_at: string;
   confirmed?: number;
   pending?: number;
+  venue_pending?: number;
 }
 export interface Summary extends Counts {
   constants: (Counts & { constant: number })[];

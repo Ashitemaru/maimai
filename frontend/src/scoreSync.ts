@@ -4,6 +4,7 @@ export interface ScoreSyncJob {
   id: string;
   state: 'running' | 'succeeded' | 'failed';
   message?: string;
+  result?: SyncResult | null;
   error: { code: string; message: string } | null;
 }
 export interface ScoreSyncStatus {

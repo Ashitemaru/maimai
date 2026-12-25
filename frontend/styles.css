@@ -3300,6 +3300,90 @@ input[type='checkbox'] {
   color: var(--text-secondary);
   font-size: var(--font-ui);
 }
+.venue-pending-box {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.venue-pending-head h3 {
+  margin: 0;
+  font-size: var(--font-ui);
+  font-weight: 600;
+}
+.venue-pending-head p,
+.venue-pending-empty {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--font-ui);
+}
+.venue-pending-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.venue-pending-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.venue-pending-song {
+  min-width: 0;
+  flex: 1 1 220px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.venue-pending-song .jacket {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+}
+.venue-pending-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.venue-pending-info strong {
+  font-size: var(--font-ui);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.venue-pending-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-xs);
+}
+.venue-pending-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 1 auto;
+}
+.venue-pending-actions select {
+  min-width: 160px;
+  min-height: var(--control-height);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+  padding: 0 var(--space-3);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-ui);
+}
 @media (prefers-reduced-motion: reduce) {
   #toast {
     transition: none;

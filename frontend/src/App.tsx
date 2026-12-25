@@ -446,6 +446,7 @@ export default function App({ onLogout }: { onLogout?: () => void }) {
                 <SettingsPage
                   settings={settings}
                   scoreSync={scoreSync}
+                  venues={venues}
                   onSave={saveToken}
                   catalog={catalog}
                   preferences={preferences}

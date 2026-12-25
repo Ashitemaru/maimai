@@ -205,15 +205,51 @@ class APRecords:
                 previous = conn.execute(
                     "SELECT * FROM ap_pending WHERE chart_key=?", (key,)
                 ).fetchone()
+                evidence = conn.execute(
+                    "SELECT sync_id,raw_json FROM ap_evidence WHERE chart_key=?", (key,)
+                ).fetchone()
+                if evidence is None:
+                    prov = conn.execute(
+                        "SELECT raw_json FROM provider WHERE chart_key=? AND fc IN ('ap','app')",
+                        (key,),
+                    ).fetchone()
+                    if prov is not None:
+                        evidence = {"sync_id": "", "raw_json": prov["raw_json"]}
                 revision = self._advance_record_revision(conn, key)
                 claim_id = previous["id"] if previous else str(uuid4())
                 created_at = previous["created_at"] if previous else at
-                conn.execute(
-                    "INSERT INTO ap_pending VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(chart_key) "
-                    "DO UPDATE SET venue=excluded.venue,updated_at=excluded.updated_at,"
-                    "revision=excluded.revision,reason=excluded.reason,chart_json=excluded.chart_json",
-                    (key, claim_id, venue, created_at, at, revision, "等待落雪核准", chart_json),
-                )
+                if evidence is not None:
+                    conn.execute(
+                        "INSERT INTO ap_confirmations VALUES(?,?,?,?,?,?,?) ON CONFLICT(chart_key) DO UPDATE SET "
+                        "venue=excluded.venue,recorded_at=excluded.recorded_at,confirmed_at=excluded.confirmed_at,"
+                        "sync_id=excluded.sync_id,claim_id=excluded.claim_id,evidence_json=excluded.evidence_json",
+                        (
+                            key,
+                            venue,
+                            created_at,
+                            at,
+                            evidence["sync_id"],
+                            claim_id,
+                            evidence["raw_json"],
+                        ),
+                    )
+                    conn.execute("DELETE FROM ap_pending WHERE chart_key=?", (key,))
+                else:
+                    conn.execute(
+                        "INSERT INTO ap_pending VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(chart_key) "
+                        "DO UPDATE SET venue=excluded.venue,updated_at=excluded.updated_at,"
+                        "revision=excluded.revision,reason=excluded.reason,chart_json=excluded.chart_json",
+                        (
+                            key,
+                            claim_id,
+                            venue,
+                            created_at,
+                            at,
+                            revision,
+                            "等待落雪核准",
+                            chart_json,
+                        ),
+                    )
                 conn.execute(
                     "INSERT INTO ap_record_requests VALUES(?,?,?)",
                     (data["request_id"], key, venue),
@@ -224,18 +260,39 @@ class APRecords:
                         "DO UPDATE SET last_used_at=excluded.last_used_at",
                         (venue, at, at),
                     )
-                conn.execute(
-                    "INSERT INTO events(chart_key,kind,created_at,data_json) VALUES(?,?,?,?)",
-                    (
-                        key,
-                        "ap_pending",
-                        at,
-                        json.dumps(
-                            {"id": claim_id, "venue": venue, "revision": revision},
-                            ensure_ascii=False,
+                if evidence is not None:
+                    conn.execute(
+                        "INSERT INTO events(chart_key,kind,created_at,data_json) VALUES(?,?,?,?)",
+                        (
+                            key,
+                            "ap_confirmed",
+                            at,
+                            json.dumps(
+                                {
+                                    "claim_id": claim_id,
+                                    "venue": venue,
+                                    "sync_id": evidence["sync_id"],
+                                    "revision": revision,
+                                    "source": "lxns",
+                                    "direct": True,
+                                },
+                                ensure_ascii=False,
+                            ),
                         ),
-                    ),
-                )
+                    )
+                else:
+                    conn.execute(
+                        "INSERT INTO events(chart_key,kind,created_at,data_json) VALUES(?,?,?,?)",
+                        (
+                            key,
+                            "ap_pending",
+                            at,
+                            json.dumps(
+                                {"id": claim_id, "venue": venue, "revision": revision},
+                                ensure_ascii=False,
+                            ),
+                        ),
+                    )
         return self.chart(key)
 
     def cancel_ap_record(self, key, expected_revision):

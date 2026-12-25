@@ -43,6 +43,24 @@ class ChartAssemblyTests(TinyStoreCase):
         self.assertTrue(chart["is_ap"] and chart["is_complete"] and chart["venue_pending"])
         self.assertEqual(chart["venue"], "")
 
+    def test_saving_venue_on_already_ap_chart_confirms_immediately(self):
+        self.sync("app", achievements=101)
+        client = self.client()
+        listed = client.get("/api/charts", params={"status": "venue_pending"}).json()
+        self.assertEqual([item["chart_key"] for item in listed["items"]], [self.key])
+        chart = self.save(venue=self.venue, request_id="direct-confirm")
+        self.assertEqual(chart["venue"], self.venue)
+        self.assertFalse(chart["venue_pending"])
+        self.assertIsNone(chart["pending_record"])
+        self.assertTrue(chart["is_ap"] and chart["is_complete"])
+        self.assertEqual(count(self.store, "ap_pending"), 0)
+        self.assertEqual(count(self.store, "ap_confirmations"), 1)
+        after = client.get("/api/charts", params={"status": "venue_pending"}).json()
+        self.assertEqual(after["items"], [])
+        # Idempotent retry with the same request_id still succeeds.
+        retry = self.save(venue=self.venue, request_id="direct-confirm")
+        self.assertEqual(retry["venue"], self.venue)
+
 
 class APRecordTests(TinyStoreCase):
     def test_pending_claim_persists_without_marking_ap(self):

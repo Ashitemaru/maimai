@@ -186,21 +186,26 @@ export function Detail({
     if (request.current?.venue !== submittedVenue)
       request.current = { venue: submittedVenue, id: crypto.randomUUID() };
     setBusy(true);
+    let saved: { chart: Chart };
     try {
-      await api<{ chart: Chart }>('/charts/' + encodeURIComponent(c.chart_key) + '/ap-record', {
-        method: 'PUT',
-        body: JSON.stringify({
-          expected_revision: c.record_revision ?? 0,
-          request_id: request.current.id,
-          venue: submittedVenue,
-        }),
-      });
+      saved = await api<{ chart: Chart }>(
+        '/charts/' + encodeURIComponent(c.chart_key) + '/ap-record',
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            expected_revision: c.record_revision ?? 0,
+            request_id: request.current.id,
+            venue: submittedVenue,
+          }),
+        },
+      );
     } catch (error) {
       showError(error);
       if (active.current) setBusy(false);
       return;
     }
-    committed('已加入待核记录');
+    const directConfirmed = !saved.chart.pending_record && !!saved.chart.venue;
+    committed(directConfirmed ? '机厅已保存入库' : '已加入待核记录');
   }
   // The write already advanced the server revision, so this drawer's revision is stale:
   // close it before refreshing, and report a failed refresh without reopening a stale form.
@@ -327,7 +332,7 @@ export function Detail({
               disabled={busy || conflicted || (c.requires_venue && !venue)}
             >
               <Icon name="check" />
-              保存待核记录
+              {c.is_ap && c.venue_pending ? '保存机厅' : '保存待核记录'}
             </button>
           </form>
           {c.pending_record && (

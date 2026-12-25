@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, messageOf } from './api';
 import { ChartTypeBadge } from './ChartBadges';
-import type { Chart, Preferences, Settings } from './types';
+import type { Chart, Preferences, Settings, Venue } from './types';
 import { PreferencesPanel } from './Preferences';
 import { CatalogUpdatePanel } from './CatalogUpdate';
 import type { CatalogUpdateControl } from './useCatalogUpdate';
@@ -94,6 +94,7 @@ function DeletedSongsPanel({
 export function SettingsPage({
   settings,
   scoreSync,
+  venues,
   onSave,
   catalog,
   preferences,
@@ -106,6 +107,7 @@ export function SettingsPage({
 }: {
   settings: Settings | null;
   scoreSync: ScoreSyncControl;
+  venues: Venue[];
   onSave: (token: string) => Promise<void>;
   catalog: CatalogUpdateControl;
   preferences: Preferences | null;
@@ -119,7 +121,14 @@ export function SettingsPage({
   return (
     <>
       <Heading eyebrow="CONNECTED TO YOUR PLAY" title="数据与同步" />
-      <ScoreSyncPanel control={scoreSync} settings={settings} onSaveToken={onSave} />
+      <ScoreSyncPanel
+        control={scoreSync}
+        settings={settings}
+        venues={venues}
+        revision={revision}
+        onSaveToken={onSave}
+        onChanged={onChanged}
+      />
       <PreferencesPanel
         preferences={preferences}
         loadError={preferencesError}
